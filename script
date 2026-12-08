@@ -1,0 +1,1674 @@
+local bots = {}
+
+local env = getgenv()
+if env.TurboBotsUnload then pcall(env.TurboBotsUnload) end
+
+local players = game:GetService("Players")
+local player = players.LocalPlayer
+local shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local sim = shared:WaitForChild("Sim")
+local net = shared:WaitForChild("Net")
+local client = player:WaitForChild("PlayerScripts"):WaitForChild("Client")
+local World = require(sim:WaitForChild("World"))
+local Prediction = require(net:WaitForChild("Prediction"))
+local Protocol = require(net:WaitForChild("Protocol"))
+local Motion = require(client:WaitForChild("Motion"))
+local Units = require(client:WaitForChild("Units"))
+local BallPrediction = require(sim:WaitForChild("BallPrediction"))
+local input = game:GetService("UserInputService")
+local runService = game:GetService("RunService")
+local httpService = game:GetService("HttpService")
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "TurboBotsMenu"
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.DisplayOrder = 2147483647
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local panel = Instance.new("ScrollingFrame")
+panel.Size = UDim2.new(0, 300, 0.9, 0)
+panel.Position = UDim2.new(0, 24, 0.05, 0)
+panel.AutomaticCanvasSize = Enum.AutomaticSize.Y
+panel.CanvasSize = UDim2.new(0, 0, 0, 0)
+panel.ScrollBarThickness = 6
+panel.BackgroundColor3 = Color3.fromRGB(19, 23, 35)
+panel.BorderSizePixel = 0
+panel.Active = true
+panel.Draggable = true
+panel.Parent = gui
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 12)
+corner.Parent = panel
+local stroke = Instance.new("UIStroke")
+stroke.Color = Color3.fromRGB(64, 77, 107)
+stroke.Parent = panel
+local padding = Instance.new("UIPadding")
+padding.PaddingTop = UDim.new(0, 14)
+padding.Parent = panel
+local layout = Instance.new("UIListLayout")
+layout.Padding = UDim.new(0, 8)
+layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+layout.Parent = panel
+
+local function label(text, height)
+    local item = Instance.new("TextLabel")
+    item.Size = UDim2.new(1, -28, 0, height)
+    item.BackgroundTransparency = 1
+    item.TextColor3 = Color3.fromRGB(230, 230, 240)
+    item.Font = Enum.Font.Gotham
+    item.TextSize = 14
+    item.TextWrapped = true
+    item.Text = text
+    item.Parent = panel
+    return item
+end
+
+local function button(text)
+    local item = Instance.new("TextButton")
+    item.Size = UDim2.new(1, -28, 0, 34)
+    item.BackgroundColor3 = Color3.fromRGB(47, 57, 78)
+    item.BorderSizePixel = 0
+    item.AutoButtonColor = true
+    item.TextColor3 = Color3.new(1, 1, 1)
+    item.Font = Enum.Font.Gotham
+    item.TextSize = 14
+    item.Text = text
+    item.Parent = panel
+    local round = Instance.new("UICorner")
+    round.CornerRadius = UDim.new(0, 7)
+    round.Parent = item
+    return item
+end
+
+local title = label("TURBO  /  BOT CONTROL", 24)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 16
+title.TextColor3 = Color3.fromRGB(130, 192, 255)
+local selectButton = button("")
+local enabledButton = button("")
+local status = label("Disabled", 30)
+status.TextColor3 = Color3.fromRGB(180, 192, 211)
+local hints = label("Right Alt: bot  •  Left Alt: menu", 20)
+hints.TextSize = 12
+hints.TextColor3 = Color3.fromRGB(153, 169, 193)
+local flipButton = button("")
+local recoverButton = button("")
+local pathButton = button("")
+local boostButton = button("")
+local recordButton = button("")
+local practiceButton = button("")
+local mechanicButton = button("")
+local applyButton = button("")
+local teamButton = button("")
+local passButton = button("")
+local kickoffButton = button("")
+local challengeButton = button("")
+local demolitionButton = button("")
+local avoidanceButton = button("")
+local fakeButton = button("")
+challengeButton.TextSize, demolitionButton.TextSize, fakeButton.TextSize = 12, 12, 12
+local opponentHint = label("Sketch matches only; falls back to Nexto", 28)
+opponentHint.TextSize = 12
+local practiceStatus = label("", 38)
+practiceStatus.TextSize = 12
+local settingsStatus = label("Settings: loading", 38)
+settingsStatus.TextSize = 12
+local teleportStatus = label("Teleport autoload: off", 38)
+teleportStatus.TextSize = 12
+local unloadButton = button("Unload")
+
+local selected = 1
+local enabled = false
+local active = true
+local lastMatchAt = -math.huge
+local autoFlip, autoRecover, showPath, showBoost = false, false, false, false
+local teamAssist = false
+local passAssist, passTarget = false, nil
+local kickoffRoute = false
+local kickoffState
+local challengeAssist, demolitionAssist, fakeAssist = false, false, false
+local avoidanceAssist, avoidanceDecision = false, nil
+local opponentPlay, nextoBaseline
+local live, dodge
+local fields = { "throttle", "steer", "pitch", "yaw", "roll", "jump", "boost", "handbrake" }
+local sketch
+local recording, recordFile, recordLast, recordStart = false, nil, 0, 0
+local recordPrevious, recordCooldown
+local practice, applyLearning, episode = false, false, nil
+local practiceSource
+local mechanics = {"Wall air dribble", "Flip reset", "Musty", "Double tap"}
+local mechanic = 1
+local leads = { 0.15, 0.10, 0.20 }
+local scores = { {n = 0, hits = 0}, {n = 0, hits = 0}, {n = 0, hits = 0} }
+local modelFile = "turbo-sketch-doubletap-v1.json"
+local modelStatus = "memory only"
+local demoFile = "turbo-sketch-wall-demo-v1.json"
+local demo = {n = 0, gap = 0}
+local demoAttempt, demoPreviousJump, demoLastTick = nil, false, nil
+local practiceSummary
+do
+    if type(readfile) == "function" then
+        local ok, data = pcall(function() return httpService:JSONDecode(readfile(demoFile)) end)
+        if ok and type(data) == "table" and data.version == 1 and type(data.n) == "number"
+            and data.n == math.floor(data.n) and data.n >= 0 and data.n <= 10000
+            and type(data.gap) == "number" and data.gap == data.gap and math.abs(data.gap) <= 250 then
+            demo = {n = data.n, gap = data.gap}
+        end
+    end
+end
+
+local function learnWallDemo(state, controls)
+    local tick = state.tick
+    local car = state.me and state.me.car
+    local ball = state.ball and state.ball.body
+    if enabled or autoFlip or autoRecover or not recording or not practice or mechanic ~= 1
+        or type(tick) ~= "number" or not car or not car.body or not car.body.pos
+        or not car.body.up or not ball or not ball.pos or not ball.vel then
+        demoAttempt, demoPreviousJump, demoLastTick = nil, false, nil
+        return
+    end
+    if demoLastTick and (tick < demoLastTick or tick - demoLastTick > 30) then
+        demoAttempt, demoPreviousJump = nil, false
+    end
+    demoLastTick = tick
+    local body = car.body
+    local delta = ball.pos - body.pos
+    local distance = vector.magnitude(delta)
+    local jump = controls.jump == true
+    if jump and not demoPreviousJump and car.isOnGround and body.pos.z > 180
+        and math.abs(ball.pos.x) > 3500 and body.up.x * (ball.pos.x > 0 and -1 or 1) > 0.5
+        and distance < 650 then
+        local gap = ball.pos.z + ball.vel.z * 0.12 - body.pos.z
+        if gap >= -250 and gap <= 250 then
+            demoAttempt = {tick = tick, gap = gap, velocity = ball.vel}
+        end
+    end
+    demoPreviousJump = jump
+    if demoAttempt then
+        local age = tick - demoAttempt.tick
+        if age > 240 or age < 0 or car.isDemoed then
+            demoAttempt = nil
+        elseif age > 0 and distance < 220 and vector.magnitude(ball.vel - demoAttempt.velocity) > 150 then
+            if demo.n < 10000 then
+                demo.gap = (demo.gap * demo.n + demoAttempt.gap) / (demo.n + 1)
+                demo.n = demo.n + 1
+                if type(writefile) == "function" then
+                    pcall(function() writefile(demoFile, httpService:JSONEncode({version = 1, n = demo.n, gap = demo.gap})) end)
+                end
+                practiceSummary()
+            end
+            demoAttempt = nil
+        else
+            demoAttempt.velocity = ball.vel
+        end
+    end
+end
+
+local function loadPractice()
+    if type(readfile) ~= "function" then return end
+    local ok, data = pcall(function() return httpService:JSONDecode(readfile(modelFile)) end)
+    if not ok or type(data) ~= "table" or data.version ~= 1 or type(data.scores) ~= "table" then return end
+    local loaded = {}
+    for i = 1, #leads do
+        local s = data.scores[i]
+        if type(s) ~= "table" or type(s.n) ~= "number" or type(s.hits) ~= "number"
+            or s.n ~= math.floor(s.n) or s.hits ~= math.floor(s.hits)
+            or s.n < 0 or s.n > 1000000 or s.hits < 0 or s.hits > s.n then return end
+        loaded[i] = {n = s.n, hits = s.hits}
+    end
+    scores, modelStatus = loaded, "loaded"
+end
+loadPractice()
+
+local function savePractice()
+    if type(writefile) ~= "function" then modelStatus = "memory only" return end
+    local ok = pcall(function()
+        writefile(modelFile, httpService:JSONEncode({version = 1, scores = scores}))
+    end)
+    modelStatus = ok and "saved" or "save failed"
+end
+
+local function bestLead()
+    local base = scores[1]
+    if base.n < 10 then return 1 end
+    local best = 1
+    for i = 2, #leads do
+        local s, b = scores[i], scores[best]
+        if s.n >= 10 and s.hits / s.n >= base.hits / base.n + 0.15
+            and s.hits / s.n > b.hits / b.n then best = i end
+    end
+    return best
+end
+
+practiceSummary = function()
+    local parts = {}
+    for i, s in ipairs(scores) do parts[i] = s.hits .. "/" .. s.n end
+    practiceStatus.Text = "Approx hits (0.15/0.10/0.20): " .. table.concat(parts, "  ")
+        .. "\n" .. modelStatus .. " · wall demos " .. demo.n .. " · match lead " .. tostring(leads[bestLead()])
+end
+
+local function finishEpisode(hit)
+    if not episode then return end
+    local s = scores[episode.choice]
+    if s.n < 1000000 then
+        s.n = s.n + 1
+        if hit then s.hits = s.hits + 1 end
+        savePractice()
+    end
+    episode = nil
+    practiceSummary()
+end
+
+local function timestamp()
+    local now = DateTime.now()
+    local milliseconds = now.UnixTimestampMillis
+    return milliseconds, now:FormatLocalTime("YYYY-MM-DD HH:mm:ss", "en-us")
+        .. string.format(".%03d", milliseconds % 1000)
+end
+
+local function stopRecording(message)
+    recording = false
+    recordPrevious, recordCooldown = nil, nil
+    if message then status.Text = message end
+    recordButton.Text = "Telemetry: Off"
+end
+
+local function recordState(state, controls, source)
+    if not recording or os.clock() - recordLast < 0.1 then return end
+    recordLast = os.clock()
+    local ok, err = pcall(function()
+        local car = state.me and state.me.car
+        local ball = state.ball and state.ball.body
+        if not car or not car.body or not ball then return end
+        local function vec(v)
+            if not v then return nil end
+            return { x = v.x, y = v.y, z = v.z }
+        end
+        local b = car.body
+        if not b.pos or not ball.pos or not ball.vel then return end
+        local players = {}
+        for _, entry in ipairs(state.cars or {}) do
+            local other = entry.car
+            if entry ~= state.me and other and other.body and other.body.pos then
+                table.insert(players, {index = entry.index, team = entry.team,
+                    pos = vec(other.body.pos), vel = vec(other.body.vel), isDemoed = other.isDemoed})
+            end
+        end
+        local distance = vector.magnitude(ball.pos - b.pos)
+        local unixMs, localTime = timestamp()
+        local sample = {
+            time = recordLast, elapsed = recordLast - recordStart,
+            unix_ms = unixMs, local_time = localTime, tick = state.tick, source = source,
+            bot = bots[selected].name, enabled = enabled, phase = sketch and sketch.phase,
+            kickoff_route = kickoffState and kickoffState.phase or nil,
+            pass_target = passTarget,
+            opponent_play = opponentPlay and opponentPlay.kind or nil,
+            demo_target = opponentPlay and opponentPlay.kind == "demo" and opponentPlay.target.index or nil,
+            demo_avoidance = avoidanceDecision,
+            mechanic = practice and practiceSource == "training" and mechanics[mechanic] or nil,
+            car = { pos = vec(b.pos), vel = vec(b.vel), angVel = vec(b.angVel),
+                fwd = vec(b.fwd), right = vec(b.right), up = vec(b.up), boost = car.boost,
+                isOnGround = car.isOnGround, isFlipping = car.isFlipping,
+                hasFlipped = car.hasFlipped, hasDoubleJumped = car.hasDoubleJumped, isDemoed = car.isDemoed },
+            ball = { pos = vec(ball.pos), vel = vec(ball.vel), angVel = vec(ball.angVel) },
+            team = state.me.team, players = players, ballDistance = distance,
+            controls = {},
+        }
+        for _, key in ipairs(fields) do sample.controls[key] = controls[key] end
+        local previous = recordPrevious
+        if previous and previous.owner == state.owner and previous.source == source
+            and type(state.tick) == "number" and type(previous.tick) == "number"
+            and state.tick > previous.tick and state.tick - previous.tick <= 30
+            and recordLast - previous.time <= 0.3
+            and vector.magnitude(ball.pos - previous.ballPos) < 2000 then
+            local velocityChange = vector.magnitude(ball.vel - previous.ballVel)
+            if previous.approaching and previous.distance < 600 and distance > previous.distance + 15
+                and (not recordCooldown or recordLast - recordCooldown > 1) then
+                sample.review = {kind = "close_approach", approximate = true,
+                    closest_elapsed = previous.elapsed, closest_distance = previous.distance,
+                    ball_velocity_change = math.max(velocityChange, previous.velocityChange or 0),
+                    possible_contact = previous.distance < 240
+                        and math.max(velocityChange, previous.velocityChange or 0) > 150}
+                recordCooldown = recordLast
+            end
+            recordPrevious = {owner = state.owner, source = source, tick = state.tick, time = recordLast,
+                elapsed = sample.elapsed, ballPos = ball.pos, ballVel = ball.vel, distance = distance,
+                approaching = distance < previous.distance - 15, velocityChange = velocityChange}
+        else
+            recordPrevious = {owner = state.owner, source = source, tick = state.tick, time = recordLast,
+                elapsed = sample.elapsed, ballPos = ball.pos, ballVel = ball.vel, distance = distance,
+                approaching = false}
+            recordCooldown = nil
+        end
+        appendfile(recordFile, httpService:JSONEncode(sample) .. "\n")
+    end)
+    if not ok then stopRecording("Telemetry error: " .. tostring(err)) end
+end
+
+-- Nexto by Rolv-Arild and contributors; Luau port and weights: CC BY-NC-SA 4.0.
+-- https://gitlab.com/azulacs/catware-blox-league/-/tree/main
+local nextoUrl = "https://gitlab.com/azulacs/catware-blox-league/-/raw/main/"
+local NX, nx, nextoLoad = nil, nil, "idle"
+local nextoError
+local refresh, nextoBot, sketchBot
+local budget = 0
+local steeringFilter
+local tuningSpec = {
+    steeringSeconds = {default = 0.12, min = 0.02, max = 0.5},
+    wallWaitTicks = {default = 18, min = 0, max = 120},
+    wallMaxGap = {default = 200, min = -100, max = 300},
+    aerialBoostReserve = {default = 20, min = 0, max = 80},
+    aerialClosingLimit = {default = 1000, min = 350, max = 2000},
+}
+local tuning = {}
+for name, spec in pairs(tuningSpec) do tuning[name] = spec.default end
+local saveSettings
+local liveTuning = {}
+function liveTuning.get()
+    if not active then return nil, "Script unloaded" end
+    local values, limits = {}, {}
+    for name, spec in pairs(tuningSpec) do
+        values[name] = tuning[name]
+        limits[name] = {min = spec.min, max = spec.max, default = spec.default}
+    end
+    return {values = values, limits = limits, enabled = enabled, bot = bots[selected].name,
+        practice = practice, source = practiceSource, mechanic = mechanics[mechanic],
+        phase = sketch and sketch.phase, tick = live and live.tick}
+end
+function liveTuning.set(name, value)
+    if not active then return false, "Script unloaded" end
+    local spec = tuningSpec[name]
+    if not spec then return false, "Unknown setting" end
+    if type(value) ~= "number" or value ~= value or value < spec.min or value > spec.max
+        or (name == "wallWaitTicks" and value ~= math.floor(value)) then
+        return false, "Value outside allowed range"
+    end
+    tuning[name] = value
+    if name == "steeringSeconds" then steeringFilter = nil end
+    if saveSettings then saveSettings() end
+    return true
+end
+function liveTuning.reset()
+    if not active then return false, "Script unloaded" end
+    for name, spec in pairs(tuningSpec) do tuning[name] = spec.default end
+    steeringFilter = nil
+    if saveSettings then saveSettings() end
+    return true
+end
+env.TurboBotsLive = liveTuning
+local function resetNexto()
+    episode = nil
+    kickoffState = nil
+    opponentPlay = nil
+    avoidanceDecision = nil
+    passTarget = nil
+    nextoBaseline = nil
+    nx = { action = {0, 0, 0, 0, 0, 0, 0, 0}, nextTick = 0, lastGround = {}, kick = -1 }
+    sketch = {}
+    steeringFilter = nil
+end
+resetNexto()
+
+local function loadNexto()
+    if nextoLoad ~= "idle" then return end
+    nextoLoad = "loading"
+    task.spawn(function()
+        local ok, result = pcall(function()
+            local function module(name)
+                local source = game:HttpGet(nextoUrl .. name)
+                local chunk, err = loadstring(source)
+                if not chunk then error(err or ("Could not compile " .. name)) end
+                return chunk()
+            end
+            local model = module("nexto.lua").load(module("nexto_weights.lua"))
+            assert(type(model) == "table" and type(model.buildObs) == "function"
+                and type(model.forward) == "function" and type(model.ACTIONS) == "table"
+                and type(model.KICKOFF) == "table", "Invalid Nexto module")
+            model.step = function()
+                if os.clock() > nx.deadline then coroutine.yield() end
+            end
+            return model
+        end)
+        if not active then return end
+        if ok then
+            NX, nextoLoad = result, "ready"
+            if bots[selected] == nextoBot or bots[selected] == sketchBot then status.Text = enabled and "Nexto ready" or "Disabled" end
+        else
+            nextoLoad, nextoError = "failed", tostring(result)
+            if bots[selected] == nextoBot or bots[selected] == sketchBot then
+                enabled = false
+                status.Text = "Nexto load error: " .. nextoError
+                refresh()
+            end
+        end
+    end)
+end
+
+local function nextoArena(state)
+    local cars, me = {}, nil
+    for _, entry in ipairs(state.cars) do
+        local car = entry.car
+        local wrapped = { team = entry.team, id = entry.index, GetState = function()
+            local b = car.body
+            return { pos = b.pos, vel = b.vel, angVel = b.angVel,
+                rot = { forward = b.fwd, right = b.right, up = b.up }, boost = car.boost,
+                isOnGround = car.isOnGround, isFlipping = car.isFlipping,
+                hasFlipped = car.hasFlipped, hasDoubleJumped = car.hasDoubleJumped, isDemoed = car.isDemoed }
+        end }
+        table.insert(cars, wrapped)
+        if entry == state.me then me = wrapped end
+    end
+    local ball = state.ball.body
+    return { cars = cars, boostPads = state.pads, ball = { GetState = function()
+        return { pos = ball.pos, vel = ball.vel, angVel = ball.angVel }
+    end } }, me
+end
+
+local function kickoffTaker(arena, me)
+    local ball = arena.ball:GetState().pos
+    local function distance(car)
+        local p = car:GetState().pos - ball
+        return vector.magnitude(vector.create(p.x, p.y, 0))
+    end
+    local mine, closest = distance(me), math.huge
+    for _, car in ipairs(arena.cars) do
+        if car.team == me.team then closest = math.min(closest, distance(car)) end
+    end
+    if math.abs(closest - mine) > 10 then return false end
+    local x = me:GetState().pos.x
+    for _, car in ipairs(arena.cars) do
+        if car ~= me and car.team == me.team and math.abs(distance(car) - mine) <= 10 then
+            local other = car:GetState().pos.x
+            if not (me.team == 0 and other < x or me.team == 1 and other > x) then return false end
+        end
+    end
+    return true
+end
+
+local function nextoStep(state, controls)
+    if nextoLoad ~= "ready" then return false end
+    if not state or not state.me or not state.me.car or not state.ball or not state.ball.body then
+        resetNexto()
+        return false
+    end
+    local tick = state.tick
+    if type(tick) ~= "number" then error("Nexto requires a simulation tick") end
+    if nx.owner ~= state.owner or nx.car ~= state.me.car or nx.team ~= state.me.team
+        or (nx.tick and tick < nx.tick) then resetNexto() end
+    nx.owner, nx.car, nx.team, nx.tick = state.owner, state.me.car, state.me.team, tick
+    if nx.pads ~= state.pads then nx.pads, nx.padMap = state.pads, nil end
+    local arena, me
+    if not nx.job and tick >= nx.nextTick then
+        nx.nextTick = tick + 8
+        arena, me = nextoArena(state)
+        if not me then resetNexto() return false end
+        local q, kv = NX.buildObs(arena, me, tick, nx)
+        nx.job = coroutine.create(function() return NX:forward(q, kv) end)
+    end
+    if nx.job and budget < 0.004 then
+        local started = os.clock()
+        nx.deadline = started + 0.004 - budget
+        local ok, best = coroutine.resume(nx.job)
+        budget = budget + os.clock() - started
+        if not ok then error(best) end
+        if coroutine.status(nx.job) == "dead" then
+            nx.job = nil
+            nx.action = assert(NX.ACTIONS[best], "Invalid Nexto action")
+            nx.lastBest, nx.hasAction = best, true
+        end
+    end
+    if not nx.hasAction then return false end
+    local a, ball = nx.action, state.ball.body
+    local kickoffPause = ball.pos.x == 0 and ball.pos.y == 0 and vector.magnitude(ball.vel) == 0
+    if kickoffPause then
+        local speed = vector.magnitude(state.me.car.body.vel)
+        if speed < 5 then nx.kickArmed = true end
+        if nx.kickTick == nil then
+            if not arena then arena, me = nextoArena(state) end
+            if not me then resetNexto() return false end
+            nx.kick = kickoffTaker(arena, me) and 0 or -2
+            if nx.kickArmed and speed > 5 then nx.kickTick = nx.kick == 0 and tick or false end
+        end
+        if nx.kick >= 0 then
+            if nx.kickTick then nx.kick = tick - nx.kickTick end
+            if NX.KICKOFF[nx.kick + 1] then a = NX.KICKOFF[nx.kick + 1] nx.action = a end
+        end
+    else
+        nx.kick, nx.kickTick, nx.kickArmed = -1, nil, false
+    end
+    controls.throttle, controls.steer, controls.pitch, controls.yaw, controls.roll = a[1], a[2], a[3], a[4], a[5]
+    controls.jump, controls.boost, controls.handbrake = a[6] > 0, a[7] > 0, a[8] > 0
+end
+nextoBot = { name = "Nexto", step = nextoStep }
+local function sketchStep(state, controls)
+    if nextoStep(state, controls) == false then return false end
+    nextoBaseline = {}
+    for _, key in ipairs(fields) do nextoBaseline[key] = controls[key] end
+    local car, ball = state.me.car, state.ball.body
+    local body, tick = car.body, state.tick
+    if not body.pos or not body.vel or not body.fwd or not body.right or not body.up
+        or not body.angVel or not ball.pos or not ball.vel then episode = nil sketch = {} return end
+
+    local delta = ball.pos - body.pos
+    local distance = vector.magnitude(delta)
+    local training = practice and practiceSource == "training"
+    if car.isDemoed then episode = nil sketch = {} return end
+    if teamAssist and practiceSource == "match" and car.isOnGround and body.up.z > 0.9
+        and not car.isFlipping and not controls.jump and not controls.handbrake
+        and nx.kickTick == nil and (state.me.team == 0 or state.me.team == 1)
+        and not (ball.pos.x == 0 and ball.pos.y == 0 and vector.magnitude(ball.vel) == 0)
+        and ball.pos.z < 300 then
+        local mine = vector.magnitude(vector.create(delta.x, delta.y, 0))
+        if mine > 1600 then
+            for _, teammate in ipairs(state.cars) do
+                local other = teammate.car
+                if teammate ~= state.me and teammate.team == state.me.team and other
+                    and not other.isDemoed and other.body and other.body.pos then
+                    local offset = ball.pos - other.body.pos
+                    local theirs = vector.magnitude(vector.create(offset.x, offset.y, 0))
+                    if theirs < 800 and mine - theirs > 1000 then
+                        controls.boost = false
+                        if controls.throttle > 0 then controls.throttle = 0 end
+                        break
+                    end
+                end
+            end
+        end
+    end
+    if training then
+        controls.throttle, controls.steer, controls.pitch, controls.yaw, controls.roll = 0, 0, 0, 0, 0
+        controls.jump, controls.boost, controls.handbrake = false, false, false
+    end
+    local sideBall = math.abs(ball.pos.x) > 3500 and math.abs(ball.pos.y) < 4500
+        and ball.pos.z > 130 and ball.pos.z < 1600
+    if sketch.phase == "wall" and (not training or not sideBall or tick < sketch.start
+        or tick - sketch.start > 360 or distance > 2200) then
+        sketch = {cooldown = tick + 120}
+    end
+    if training and car.isOnGround and not sketch.phase and tick >= (sketch.cooldown or 0)
+        and sideBall and distance < 1800 then
+        sketch.phase, sketch.start = "wall", tick
+    end
+    if sketch.phase == "wallJump" then
+        local elapsed = tick - sketch.start
+        if not training or elapsed < 0 or elapsed > 24 then
+            sketch = {cooldown = tick + 120}
+            controls.jump, controls.boost = false, false
+            return
+        elseif car.isOnGround then
+            controls.jump = elapsed < 12
+            controls.boost = false
+            controls.pitch, controls.yaw, controls.roll = 0, 0, 0
+            return
+        else
+            sketch.phase, sketch.start = "aerial", tick
+        end
+    end
+    if sketch.phase == "wall" then
+        if car.isOnGround then
+            episode = nil
+            local target = ball.pos + ball.vel * 0.12 - body.pos
+            local forward = vector.dot(target, body.fwd)
+            local angle = math.atan2(vector.dot(target, body.right), forward)
+            local wallFacing = body.up.x * (ball.pos.x > 0 and -1 or 1)
+            if body.pos.z > 180 and wallFacing > 0.5 then
+                sketch.wallContactTick = sketch.wallContactTick or tick
+            else
+                sketch.wallContactTick = nil
+            end
+            local projected = ball.pos + ball.vel * 0.25 - (body.pos + body.vel * 0.25)
+            local projectedHeightGap = projected.z
+            local maxGap = mechanic == 1 and demo.n >= 5 and math.clamp(demo.gap, -100, tuning.wallMaxGap) or tuning.wallMaxGap
+            if sketch.wallContactTick and tick - sketch.wallContactTick >= tuning.wallWaitTicks
+                and projectedHeightGap <= maxGap and projectedHeightGap >= -250 and distance < 650
+                and vector.magnitude(projected) < 550 and vector.dot(projected, body.fwd) > 0
+                and math.abs(math.atan2(vector.dot(projected, body.right), vector.dot(projected, body.fwd))) < 0.45
+                and forward > 0 and math.abs(angle) < 0.7 and (car.boost or 0) > 20 then
+                sketch.phase, sketch.start = "wallJump", tick
+                controls.jump, controls.boost, controls.handbrake = true, false, false
+                controls.pitch, controls.yaw, controls.roll = 0, 0, 0
+                return
+            end
+            controls.throttle = 1
+            controls.steer = math.clamp(angle * 2, -1, 1)
+            controls.pitch, controls.yaw, controls.roll = 0, 0, 0
+            controls.jump, controls.handbrake = false, false
+            local closing = distance > 1 and vector.dot(body.vel - ball.vel, delta) / distance or 0
+            controls.boost = math.abs(angle) < 0.3 and distance > 700
+                and closing < 900 and (car.boost or 0) > 30
+            return
+        end
+        sketch.phase, sketch.start = "aerial", tick
+    end
+    if car.isOnGround then
+        episode = nil
+        if sketch.phase == "takeoff" then
+            local elapsed = tick - sketch.start
+            if not training or elapsed < 0 or elapsed > 24 then
+                sketch = {cooldown = tick + 120}
+            else
+                controls.jump = elapsed >= 2 and elapsed < 12
+                controls.pitch, controls.yaw, controls.roll = 0, 0, 0
+                controls.boost = false
+            end
+            return
+        end
+        if sketch.phase then sketch = {cooldown = tick + 120} end
+        local horizontal = vector.create(delta.x, delta.y, 0)
+        local horizontalDistance = vector.magnitude(horizontal)
+        local facing = horizontalDistance > 1 and vector.dot(horizontal, body.fwd) / horizontalDistance or 0
+        if training and tick >= (sketch.cooldown or 0) and body.up.z > 0.7
+            and delta.z > 180 and delta.z < 1100 and horizontalDistance > 150
+            and horizontalDistance < 900 and facing > 0.8 and (car.boost or 0) > 20 then
+            sketch.phase, sketch.start = "takeoff", tick
+            controls.jump, controls.boost = false, false
+            controls.pitch, controls.yaw, controls.roll = 0, 0, 0
+        end
+        if training and sketch.phase ~= "takeoff" then
+            local angle = math.atan2(vector.dot(horizontal, body.right), vector.dot(horizontal, body.fwd))
+            controls.steer = math.clamp(angle * 2, -1, 1)
+            controls.throttle = horizontalDistance > 250 and 1 or 0
+        end
+        return
+    end
+    if sketch.phase == "takeoff" then
+        if not training or tick < sketch.start or tick - sketch.start > 24 then
+            sketch = {cooldown = tick + 120}
+        else
+            sketch.phase, sketch.start = "aerial", tick
+        end
+    end
+    if episode then
+        if practiceSource ~= "training" or not practice or episode.owner ~= state.owner
+            or tick <= episode.lastTick or tick - episode.lastTick > 12 then
+            episode = nil
+        else
+            local elapsed = tick - episode.start
+            local impulse = vector.magnitude(ball.vel - episode.ballVel)
+            if elapsed >= 5 and distance < 230 and impulse > 180 then
+                finishEpisode(true)
+            elseif elapsed >= 72 then
+                finishEpisode(false)
+            else
+                episode.lastTick, episode.ballVel = tick, ball.vel
+            end
+        end
+    end
+    local knownDodge = type(car.hasFlipped) == "boolean" and type(car.hasDoubleJumped) == "boolean"
+    local consumed = car.hasFlipped or car.hasDoubleJumped
+    local reset = sketch.consumed and not consumed and sketch.nearBall
+    sketch.consumed, sketch.nearBall = consumed, distance < 220
+    if car.isFlipping or (body.pos.z < 200 and sketch.phase ~= "aerial") or distance > 1200 then
+        episode = nil
+        sketch.phase, sketch.ballVy, sketch.boosting = nil, nil, false
+        return
+    end
+
+    local phaseLimit = sketch.phase == "aerial" and 240 or 72
+    if sketch.phase and (tick < sketch.start or tick - sketch.start > phaseLimit) then
+        sketch.phase, sketch.cooldown = nil, tick + 120
+    end
+    if (not training or mechanic == 3) and knownDodge and reset and distance < 250 and body.up.z < -0.5 then
+        sketch.phase, sketch.start = "musty", tick
+    elseif (not training or mechanic == 4) and (not sketch.phase or sketch.phase == "aerial") and tick >= (sketch.cooldown or 0) and math.abs(ball.pos.y) > 4800 and ball.pos.z > 350
+        and sketch.ballVy and sketch.ballVy * ball.vel.y < 0 and distance < 800 then
+        sketch.phase, sketch.start = "doubleTap", tick
+        sketch.lead = 0.15
+        if practiceSource == "training" and practice then
+            local choice = 1
+            for i = 2, #leads do if scores[i].n < scores[choice].n then choice = i end end
+            sketch.lead = leads[choice]
+            episode = {choice = choice, owner = state.owner, start = tick, lastTick = tick, ballVel = ball.vel}
+        elseif practiceSource == "match" and applyLearning then
+            sketch.lead = leads[bestLead()]
+        end
+    elseif (not training or mechanic == 2 or mechanic == 3) and (not sketch.phase or sketch.phase == "aerial") and tick >= (sketch.cooldown or 0) and knownDodge and consumed and distance < 400 and delta.z > 80
+        and ball.pos.z > 350 then
+        sketch.phase, sketch.start = "reset", tick
+    end
+    sketch.ballVy = ball.vel.y
+
+    if training and not sketch.phase and not car.isFlipping and distance <= 1200 then
+        sketch.phase, sketch.start = "aerial", tick
+    end
+
+    if sketch.phase ~= "reset" and sketch.phase ~= "doubleTap" and sketch.phase ~= "aerial" then
+        sketch.boosting = false
+    end
+    if sketch.phase == "musty" then
+        local elapsed = tick - sketch.start
+        if not knownDodge or consumed or distance > 350 then sketch.phase, sketch.cooldown = nil, tick + 120 return end
+        controls.jump = elapsed >= 4 and elapsed < 9
+        controls.pitch, controls.yaw, controls.roll = elapsed >= 4 and 1 or 0, 0, 0
+        controls.boost = false
+        if elapsed >= 9 then sketch.phase, sketch.cooldown = nil, tick + 120 end
+        return
+    end
+    if sketch.phase == "reset" or sketch.phase == "doubleTap" or sketch.phase == "aerial" then
+        local lead = sketch.phase == "doubleTap" and (sketch.lead or 0.15) or 0.15
+        local target = delta + ball.vel * lead - body.vel * lead
+        if vector.magnitude(target) < 1 then sketch.boosting, controls.boost = false, false return end
+        local forward = vector.dot(target, body.fwd)
+        controls.pitch = math.clamp(3 * math.atan2(vector.dot(target, body.up), forward)
+            + 0.8 * vector.dot(body.angVel, body.right), -1, 1)
+        controls.yaw = math.clamp(3 * math.atan2(vector.dot(target, body.right), forward)
+            - 0.8 * vector.dot(body.angVel, body.up), -1, 1)
+        local desiredUp = sketch.phase == "reset" and vector.create(0, 0, -1) or vector.create(0, 0, 1)
+        controls.roll = math.clamp(3 * math.atan2(vector.dot(desiredUp, body.right), vector.dot(desiredUp, body.up))
+            + 0.6 * vector.dot(body.angVel, body.fwd), -1, 1)
+        controls.jump = false
+        local closingSpeed = distance > 1 and vector.dot(body.vel - ball.vel, delta) / distance or 0
+        local speedLimit = math.clamp((distance - 250) * 1.2, 350, tuning.aerialClosingLimit)
+        local aligned = forward > 0 and forward / vector.magnitude(target) > 0.9
+        local threshold = speedLimit + (sketch.boosting and 60 or -60)
+        sketch.boosting = aligned and distance > 250 and (car.boost or 0) > tuning.aerialBoostReserve and closingSpeed < threshold
+        controls.boost = sketch.boosting
+    end
+end
+sketchBot = { name = "Sketch", step = sketchStep }
+table.insert(bots, sketchBot)
+table.insert(bots, nextoBot)
+
+local settingsFile = "turbo-bots-settings-v1.json"
+local settingsReady = false
+local missingBot
+local function settingsSnapshot()
+    return {version = 1, bot = missingBot or bots[selected].name, enabled = enabled,
+        autoFlip = autoFlip, autoRecover = autoRecover, showPath = showPath, showBoost = showBoost,
+        teamAssist = teamAssist, passAssist = passAssist, kickoffRoute = kickoffRoute,
+        challengeAssist = challengeAssist, demolitionAssist = demolitionAssist,
+        avoidanceAssist = avoidanceAssist, fakeAssist = fakeAssist,
+        applyLearning = applyLearning, mechanic = mechanics[mechanic], tuning = tuning}
+end
+saveSettings = function()
+    if not settingsReady then return end
+    if type(writefile) ~= "function" then settingsStatus.Text = "Settings: memory only (writefile unavailable)" return end
+    local ok, err = pcall(function() writefile(settingsFile, httpService:JSONEncode(settingsSnapshot())) end)
+    settingsStatus.Text = ok and "Settings: saved" or ("Settings save failed: " .. tostring(err))
+end
+local function loadSettings()
+    if type(readfile) ~= "function" then settingsStatus.Text = "Settings: defaults (readfile unavailable)" return end
+    if type(isfile) == "function" then
+        local ok, exists = pcall(isfile, settingsFile)
+        if ok and not exists then settingsStatus.Text = "Settings: defaults (no saved file)" return end
+    end
+    local ok, data = pcall(function() return httpService:JSONDecode(readfile(settingsFile)) end)
+    if not ok or type(data) ~= "table" or data.version ~= 1 then
+        settingsStatus.Text = "Settings: missing or invalid file; defaults used"
+        return
+    end
+    local function boolean(name, default)
+        if type(data[name]) == "boolean" then return data[name] end
+        return default
+    end
+    autoFlip, autoRecover = boolean("autoFlip", false), boolean("autoRecover", false)
+    showPath, showBoost = boolean("showPath", false), boolean("showBoost", false)
+    if not Drawing then showPath, showBoost = false, false end
+    teamAssist, passAssist = boolean("teamAssist", false), boolean("passAssist", false)
+    kickoffRoute = boolean("kickoffRoute", false)
+    challengeAssist, demolitionAssist = boolean("challengeAssist", false), boolean("demolitionAssist", false)
+    avoidanceAssist, fakeAssist = boolean("avoidanceAssist", false), boolean("fakeAssist", false)
+    applyLearning = boolean("applyLearning", false)
+    if type(data.mechanic) == "string" then
+        for i, name in ipairs(mechanics) do if name == data.mechanic then mechanic = i break end end
+    end
+    if type(data.tuning) == "table" then
+        for name, spec in pairs(tuningSpec) do
+            local value = data.tuning[name]
+            if type(value) == "number" and value == value and value >= spec.min and value <= spec.max
+                and (name ~= "wallWaitTicks" or value == math.floor(value)) then tuning[name] = value end
+        end
+    end
+    if type(data.bot) == "string" and #data.bot > 0 and #data.bot <= 200 then
+        local found
+        for i, bot in ipairs(bots) do
+            if bot.name == data.bot then
+                if found then found = nil break end
+                found = i
+            end
+        end
+        if found then selected = found else missingBot = data.bot end
+    end
+    enabled = not missingBot and boolean("enabled", false)
+    settingsStatus.Text = missingBot and "Settings: bot missing or ambiguous; disabled" or "Settings: loaded"
+end
+loadSettings()
+
+refresh = function()
+    selectButton.Text = "Select bot: " .. bots[selected].name
+    enabledButton.Text = enabled and "BOT ENABLED  ·  RIGHT ALT" or "BOT DISABLED  ·  RIGHT ALT"
+    enabledButton.BackgroundColor3 = enabled and Color3.fromRGB(35, 122, 102) or Color3.fromRGB(54, 68, 99)
+    flipButton.Text = "Auto flip: " .. (autoFlip and "On" or "Off")
+    recoverButton.Text = "Auto recover: " .. (autoRecover and "On" or "Off")
+    pathButton.Text = "Ball path: " .. (showPath and "On" or "Off")
+    boostButton.Text = "Boost display: " .. (showBoost and "On" or "Off")
+    practiceButton.Text = "Mechs practice: " .. (practice and "On" or "Off")
+    mechanicButton.Text = "Train: " .. mechanics[mechanic]
+    applyButton.Text = "Use learned lead in match: " .. (applyLearning and "On" or "Off")
+    teamButton.Text = "Team spacing (experimental): " .. (teamAssist and "On" or "Off")
+    passButton.Text = "Passing (experimental): " .. (passAssist and "On" or "Off")
+    kickoffButton.Text = "Kickoff route (experimental): " .. (kickoffRoute and "On" or "Off")
+    challengeButton.Text = "Opponent flick/challenge (experimental): " .. (challengeAssist and "On" or "Off")
+    demolitionButton.Text = "Dribble demolitions (experimental): " .. (demolitionAssist and "On" or "Off")
+    avoidanceButton.Text = "Demo avoidance (experimental): " .. (avoidanceAssist and "On" or "Off")
+    fakeButton.Text = "Opponent fake (experimental): " .. (fakeAssist and "On" or "Off")
+    practiceSummary()
+    saveSettings()
+end
+
+local function passStep(state, controls)
+    passTarget = nil
+    local me, ball = state.me, state.ball and state.ball.body
+    local car = me and me.car
+    local body = car and car.body
+    if not passAssist or bots[selected] ~= sketchBot or practiceSource ~= "match" or practice
+        or teamAssist or challengeAssist or demolitionAssist or fakeAssist or kickoffState
+        or nx.kickTick ~= nil or not me or (me.team ~= 0 and me.team ~= 1)
+        or not body or not body.pos or not body.vel or not body.fwd or not body.right or not body.up
+        or not ball or not ball.pos or not ball.vel or car.isDemoed or not car.isOnGround
+        or car.isFlipping or body.up.z < 0.9 or controls.jump or controls.handbrake
+        or (ball.pos.x == 0 and ball.pos.y == 0 and vector.magnitude(ball.vel) == 0)
+        or ball.pos.z > 180 or math.abs(ball.vel.z) > 150
+        or vector.magnitude(ball.vel) > 600 then return end
+
+    local teams, opponents, teammates, foundMe = {[0] = 0, [1] = 0}, {}, {}, false
+    for _, entry in ipairs(state.cars or {}) do
+        local other = entry.car
+        if (entry.team ~= 0 and entry.team ~= 1) or not other or not other.body
+            or not other.body.pos or not other.body.vel then return end
+        teams[entry.team] = teams[entry.team] + 1
+        if entry == me then foundMe = true end
+        if entry ~= me and not other.isDemoed then
+            table.insert(entry.team == me.team and teammates or opponents, entry)
+        end
+    end
+    if not foundMe or teams[0] ~= teams[1] or (teams[0] ~= 2 and teams[0] ~= 3) then return end
+
+    local delta = vector.create(ball.pos.x - body.pos.x, ball.pos.y - body.pos.y, 0)
+    local distance = vector.magnitude(delta)
+    if distance < 80 or distance > 700 then return end
+    local attack = me.team == 0 and 1 or -1
+    local chosen, chosenDistance, chosenDirection
+    for _, entry in ipairs(teammates) do
+        local other = entry.car
+        local toBall = other.body.pos - ball.pos
+        if vector.magnitude(vector.create(toBall.x, toBall.y, 0)) < distance then return end
+        local target = other.body.pos + other.body.vel * 0.2
+        local lane = vector.create(target.x - ball.pos.x, target.y - ball.pos.y, 0)
+        local length = vector.magnitude(lane)
+        if entry.index ~= nil and other.isOnGround and length >= 1000 and length <= 3000
+            and lane.y * attack > 500 and math.abs(target.x) < 3700 and math.abs(target.y) < 4800 then
+            local direction = lane / length
+            local aligned = vector.dot(delta / distance, direction) > 0.94
+                and vector.dot(body.fwd, direction) > 0.9
+            local clear = aligned
+            for _, opponent in ipairs(opponents) do
+                local offset = opponent.car.body.pos + opponent.car.body.vel * 0.2 - ball.pos
+                local horizontal = vector.create(offset.x, offset.y, 0)
+                local along = vector.dot(horizontal, direction)
+                local closest = math.clamp(along, 0, length)
+                if vector.magnitude(horizontal - direction * closest) < 600 then clear = false break end
+            end
+            if clear and (not chosenDistance or length < chosenDistance) then
+                chosen, chosenDistance, chosenDirection = entry, length, direction
+            end
+        end
+    end
+    if not chosen then return end
+    local angle = math.atan2(vector.dot(chosenDirection, body.right), vector.dot(chosenDirection, body.fwd))
+    controls.throttle, controls.steer = 1, math.clamp(angle * 2, -1, 1)
+    controls.jump, controls.boost, controls.handbrake = false, false, false
+    passTarget = chosen.index
+end
+
+local function demoOpportunity(me, body, ball, target)
+    local other = target and target.car
+    if not other or other.isDemoed or not other.body or not other.body.pos or not other.body.vel then return false end
+    local attack = me.team == 0 and 1 or -1
+    local predictedBall = ball.pos + ball.vel * 0.25
+    local predictedTarget = other.body.pos + other.body.vel * 0.25
+    local ballToTarget = predictedTarget - predictedBall
+    local offset = predictedTarget - (body.pos + body.vel * 0.25)
+    local forward = vector.dot(offset, body.fwd)
+    local angle = math.atan2(vector.dot(offset, body.right), forward)
+    return predictedBall.y * attack > 500 and predictedBall.y * attack < 5000
+        and predictedTarget.y * attack > predictedBall.y * attack - 200
+        and predictedTarget.y * attack < 5300 and math.abs(predictedTarget.x) < 2800
+        and vector.magnitude(vector.create(ballToTarget.x, ballToTarget.y, 0)) < 1600
+        and math.abs(offset.z) < 200 and forward > 0 and math.abs(angle) < 0.4
+end
+
+local function avoidanceStep(state, controls)
+    avoidanceDecision = nil
+    local me, ball = state.me, state.ball and state.ball.body
+    local car = me and me.car
+    local body = car and car.body
+    if not avoidanceAssist or bots[selected] ~= sketchBot or practiceSource ~= "match" or practice
+        or kickoffState or nx.kickTick ~= nil or not me or (me.team ~= 0 and me.team ~= 1)
+        or not body or not body.pos or not body.vel or not body.fwd or not body.right or not body.up
+        or not ball or not ball.pos or not ball.vel or car.isDemoed or not car.isOnGround
+        or car.isFlipping or body.up.z < 0.9 or controls.jump or controls.handbrake
+        or vector.magnitude(ball.pos - body.pos) < 250
+        or (ball.pos.x == 0 and ball.pos.y == 0 and vector.magnitude(ball.vel) == 0) then return false end
+    local nearest, nearestTime, nearestSide
+    for _, entry in ipairs(state.cars or {}) do
+        local other = entry.car
+        local b = other and other.body
+        if entry ~= me and other and (entry.team == 0 or entry.team == 1) and entry.team ~= me.team
+            and not other.isDemoed and b and b.pos and b.vel and math.abs(b.pos.z - body.pos.z) < 150 then
+            local relative = vector.create(b.pos.x - body.pos.x, b.pos.y - body.pos.y, 0)
+            local velocity = vector.create(b.vel.x - body.vel.x, b.vel.y - body.vel.y, 0)
+            local speed2 = vector.dot(velocity, velocity)
+            local closing = vector.dot(relative, velocity)
+            local opponentSpeed = vector.magnitude(vector.create(b.vel.x, b.vel.y, 0))
+            if opponentSpeed > 1900 and vector.dot(relative, b.vel) < 0 and speed2 > 1 and closing < 0 then
+                local t = -closing / speed2
+                if t > 0 and t < 0.55 and vector.magnitude(relative) < 1300
+                    and vector.magnitude(relative + velocity * t) < 220
+                    and (not nearestTime or t < nearestTime) then
+                    nearest, nearestTime = entry, t
+                    nearestSide = vector.dot(relative + velocity * t, body.right)
+                end
+            end
+        end
+    end
+    if not nearest then return false end
+    local steer = nearestSide >= 0 and -1 or 1
+    local projectedX = body.pos.x + body.right.x * steer * 400
+    local projectedY = body.pos.y + body.right.y * steer * 400
+    if math.abs(projectedX) > 3900 or math.abs(projectedY) > 4900 then return false end
+    controls.steer, controls.boost, controls.handbrake = steer, false, false
+    avoidanceDecision = {target = nearest.index, time = nearestTime, steer = steer}
+    return true
+end
+
+local function opponentStep(state, controls)
+    local tick, me = state.tick, state.me
+    local car = me and me.car
+    local body = car and car.body
+    local ball = state.ball and state.ball.body
+    if bots[selected] ~= sketchBot or practiceSource ~= "match" or practice
+        or not (challengeAssist or demolitionAssist or fakeAssist)
+        or type(tick) ~= "number" or not me or (me.team ~= 0 and me.team ~= 1)
+        or not body or not body.pos or not body.vel or not body.fwd or not body.right or not body.up
+        or not ball or not ball.pos or not ball.vel or car.isDemoed
+        or (ball.pos.x == 0 and ball.pos.y == 0 and vector.magnitude(ball.vel) == 0)
+        or nx.kickTick ~= nil then
+        opponentPlay = nil
+        return
+    end
+    if opponentPlay and (opponentPlay.owner ~= state.owner or opponentPlay.car ~= car
+        or opponentPlay.team ~= me.team or tick < opponentPlay.lastTick or tick - opponentPlay.lastTick > 12) then
+        opponentPlay = nil
+    end
+    local play = opponentPlay
+    if play then play.lastTick = tick end
+    local opponent, distance
+    for _, entry in ipairs(state.cars or {}) do
+        local other = entry.car
+        if entry ~= me and (entry.team == 0 or entry.team == 1) and entry.team ~= me.team
+            and other and not other.isDemoed and other.body and other.body.pos and other.body.vel then
+            local d = vector.magnitude(other.body.pos - body.pos)
+            if not distance or d < distance then opponent, distance = entry, d end
+        end
+    end
+    local delta = ball.pos - body.pos
+    local ballDistance = vector.magnitude(delta)
+    local grounded = car.isOnGround and body.up.z > 0.9 and not car.isFlipping
+    if play and play.kind then
+        local age = tick - play.start
+        local target = play.target and play.target.car
+        local present = false
+        for _, entry in ipairs(state.cars or {}) do if entry == play.target then present = true break end end
+        local valid = present and target and not target.isDemoed and target.body and target.body.pos and target.body.vel
+            and play.target.team ~= me.team and (play.target.team == 0 or play.target.team == 1)
+        local targetDistance = valid and vector.magnitude(target.body.pos - body.pos) or math.huge
+        if not valid or targetDistance > 1400 or ballDistance > 700 or age > 45
+            or (play.kind == "demo" and not demoOpportunity(me, body, ball, play.target))
+            or (play.kind == "flick" and not challengeAssist)
+            or (play.kind == "fake" and not fakeAssist)
+            or (play.kind == "demo" and not demolitionAssist) then
+            play.kind, play.cooldown = nil, tick + 120
+            return
+        end
+        if play.kind == "flick" then
+            if car.isFlipping or age >= 25 then play.kind, play.cooldown = nil, tick + 120 return end
+            controls.throttle, controls.steer, controls.roll = 1, 0, 0
+            controls.jump = age < 8 or (age >= 14 and age < 20)
+            controls.pitch, controls.yaw = age >= 14 and -1 or 0, 0
+            controls.boost, controls.handbrake = false, false
+        elseif play.kind == "fake" then
+            if not grounded or age >= 24 then play.kind, play.cooldown = nil, tick + 120 return end
+            controls.throttle, controls.boost, controls.jump, controls.handbrake = -1, false, false, false
+            controls.steer = 0
+        else
+            if (play.air and car.isOnGround) or (not play.air and not grounded) then
+                play.kind, play.cooldown = nil, tick + 120 return
+            end
+            local offset = target.body.pos + target.body.vel * 0.15 - body.pos - body.vel * 0.15
+            local forward = vector.dot(offset, body.fwd)
+            local angle = math.atan2(vector.dot(offset, body.right), forward)
+            if forward <= 0 or math.abs(angle) > 0.65 then play.kind, play.cooldown = nil, tick + 120 return end
+            controls.throttle, controls.steer = 1, math.clamp(angle * 2, -1, 1)
+            controls.jump, controls.handbrake = false, false
+            controls.boost = math.abs(angle) < 0.25 and (car.boost or 0) > 20
+            if play.air then
+                controls.pitch = math.clamp(2 * math.atan2(vector.dot(offset, body.up), forward), -1, 1)
+                controls.yaw, controls.roll = math.clamp(angle * 2, -1, 1), 0
+            end
+        end
+        return
+    end
+    if not opponent or (play and tick < (play.cooldown or 0)) then return end
+    if demolitionAssist then
+        local best, bestDistance
+        for _, entry in ipairs(state.cars or {}) do
+            local other = entry.car
+            if entry ~= me and entry.team ~= me.team and (entry.team == 0 or entry.team == 1)
+                and demoOpportunity(me, body, ball, entry) then
+                local d = vector.magnitude(other.body.pos - body.pos)
+                if d > 300 and d < 1000 and (not bestDistance or d < bestDistance) then
+                    best, bestDistance = entry, d
+                end
+            end
+        end
+        if best and ballDistance < 500 and vector.magnitude(body.vel) > 1800 and (car.boost or 0) > 20
+            and grounded and not controls.jump and not controls.handbrake then
+            opponentPlay = {kind = "demo", air = false, target = best, start = tick, lastTick = tick,
+                owner = state.owner, car = car, team = me.team}
+            opponentStep(state, controls)
+            return
+        end
+    end
+    local offset = opponent.car.body.pos - body.pos
+    local forward = vector.dot(offset, body.fwd)
+    local angle = math.atan2(vector.dot(offset, body.right), forward)
+    if forward <= 0 or math.abs(angle) > 0.4 then return end
+    local kind, air
+    if grounded and ballDistance < 300 and ball.pos.z < 300 and distance < 700
+        and vector.dot(delta, body.fwd) > 0 and not controls.jump
+        and car.hasFlipped == false and car.hasDoubleJumped == false then
+        if challengeAssist then kind = "flick"
+        elseif fakeAssist then kind = "fake" end
+    end
+    if kind then
+        opponentPlay = {kind = kind, air = air, target = opponent, start = tick, lastTick = tick,
+            owner = state.owner, car = car, team = me.team}
+        opponentStep(state, controls)
+    end
+end
+
+local function runBot(state, controls)
+    if not active or not enabled or not controls then return false end
+    passTarget = nil
+    avoidanceDecision = nil
+    local copy = {}
+    for _, key in ipairs(fields) do copy[key] = controls[key] end
+    local ok, result = pcall(bots[selected].step, state, copy)
+    if not ok then
+        enabled = false
+        resetNexto()
+        status.Text = "Bot error: " .. tostring(result)
+        refresh()
+        return false
+    end
+    if result == false then return false end
+    local car = state.me and state.me.car
+    local body = car and car.body
+    local tick = state.tick
+    local ball = state.ball and state.ball.body
+    local kickoffPause = ball and ball.pos and ball.vel and ball.pos.x == 0 and ball.pos.y == 0
+        and vector.magnitude(ball.vel) == 0
+    if not kickoffPause then kickoffState = nil end
+    if kickoffRoute and bots[selected] == sketchBot and practiceSource == "match" and not practice
+        and not kickoffState and type(nx.kickTick) == "number" and tick - nx.kickTick <= 2
+        and tick >= nx.kickTick and kickoffPause and body and body.pos and body.vel
+        and body.fwd and body.right and body.up and car.isOnGround and not car.isDemoed
+        and body.up.z > 0.9 and (state.me.team == 0 or state.me.team == 1) then
+        kickoffState = {phase = "fallback", start = tick}
+        local delta = ball.pos - body.pos
+        local distance = vector.magnitude(vector.create(delta.x, delta.y, 0))
+        local angle = math.atan2(vector.dot(delta, body.right), vector.dot(delta, body.fwd))
+        if distance > 1800 and math.abs(angle) < 0.2 and not car.hasFlipped and not car.hasDoubleJumped then
+            local chosen, best
+            for _, pad in ipairs(state.pads or {}) do
+                local ok, forward, side = pcall(function()
+                    if pad.isActive ~= true or pad.isBig ~= false or not pad.pos then return end
+                    local offset = pad.pos - body.pos
+                    return vector.dot(offset, body.fwd), vector.dot(offset, body.right)
+                end)
+                if ok and forward and forward > 150 and forward < 800 and math.abs(side) < 160
+                    and (not best or forward < best) then chosen, best = pad, forward end
+            end
+            kickoffState = {phase = chosen and "pad" or "flip", start = tick, flipStart = chosen and nil or tick, pad = chosen}
+        end
+    end
+    if kickoffState and kickoffState.phase ~= "fallback" then
+        local elapsed = type(tick) == "number" and tick - kickoffState.start or -1
+        if not kickoffRoute or bots[selected] ~= sketchBot or practiceSource ~= "match" or practice or not kickoffPause
+            or not car or car.isDemoed or not body or not body.up or body.up.z < 0.5
+            or elapsed < 0 or elapsed > 65 then
+            kickoffState.phase = "fallback"
+        else
+            if kickoffState.phase == "pad" then
+                local pad = kickoffState.pad
+                local ok, forward, side = pcall(function()
+                    local offset = pad.pos - body.pos
+                    return vector.dot(offset, body.fwd), vector.dot(offset, body.right)
+                end)
+                if not ok or not forward or not car.isOnGround or math.abs(side) > 250 then
+                    kickoffState.phase = "fallback"
+                elseif pad.isActive ~= true or forward < 100 then
+                    kickoffState.phase, kickoffState.flipStart = "flip", tick
+                elseif elapsed > 24 then
+                    kickoffState.phase = "fallback"
+                else
+                    copy.throttle, copy.steer, copy.boost = 1, math.clamp(side / 250, -0.5, 0.5), true
+                    copy.jump, copy.handbrake = false, false
+                end
+            end
+            if kickoffState.phase == "flip" then
+                local t = tick - kickoffState.flipStart
+                if t > 38 then
+                    kickoffState.phase = "fallback"
+                else
+                    copy.throttle, copy.steer, copy.roll = 1, 0, 0
+                    copy.jump = t >= 8 and t < 14 or t >= 18 and t < 23
+                    copy.pitch = t >= 18 and t < 23 and -1 or (t >= 23 and 1 or 0)
+                    copy.yaw = t >= 18 and t < 23 and 0.35 or 0
+                    copy.boost, copy.handbrake = t < 18, false
+                end
+            end
+        end
+    end
+    local avoidanceBaseline = {}
+    for _, key in ipairs(fields) do avoidanceBaseline[key] = copy[key] end
+    local avoidOk, avoiding = pcall(avoidanceStep, state, copy)
+    if not avoidOk then
+        avoidanceDecision, avoiding = nil, false
+        for _, key in ipairs(fields) do copy[key] = avoidanceBaseline[key] end
+    end
+    if avoiding then
+        opponentPlay, passTarget = nil, nil
+    elseif not kickoffState then
+        if bots[selected] == sketchBot and practiceSource == "match" and not practice
+            and (challengeAssist or demolitionAssist or fakeAssist) and nextoBaseline then
+            for _, key in ipairs(fields) do copy[key] = nextoBaseline[key] end
+        end
+        local baseline = {}
+        for _, key in ipairs(fields) do baseline[key] = copy[key] end
+        local ok = pcall(opponentStep, state, copy)
+        if not ok then
+            opponentPlay = nil
+            for _, key in ipairs(fields) do copy[key] = baseline[key] end
+        end
+    else
+        opponentPlay = nil
+    end
+    if passAssist and not avoiding and not kickoffState and not (opponentPlay and opponentPlay.kind) then
+        local baseline = {}
+        for _, key in ipairs(fields) do baseline[key] = copy[key] end
+        local ok = pcall(passStep, state, copy)
+        if not ok then
+            passTarget = nil
+            for _, key in ipairs(fields) do copy[key] = baseline[key] end
+        end
+    end
+    if avoiding or passTarget ~= nil or opponentPlay and opponentPlay.kind then
+        steeringFilter = nil
+    elseif bots[selected] == sketchBot and body and body.up and body.vel and body.fwd
+        and car.isOnGround and not car.isFlipping and not car.isDemoed
+        and body.up.z > 0.9 and not copy.jump and not copy.handbrake
+        and nx.kickTick ~= nil and nx.kickTick ~= false then
+        steeringFilter = nil
+    elseif bots[selected] == sketchBot and body and body.up and body.vel and body.fwd
+        and car.isOnGround and not car.isFlipping and not car.isDemoed
+        and body.up.z > 0.9 and not copy.jump and not copy.handbrake
+        and type(tick) == "number" and type(copy.steer) == "number"
+        and vector.dot(body.vel, body.fwd) >= 0 then
+        if not steeringFilter or steeringFilter.owner ~= state.owner or tick < steeringFilter.tick
+            or tick - steeringFilter.tick > 30 then
+            steeringFilter = {owner = state.owner, tick = tick, value = copy.steer}
+        else
+            local dt = (tick - steeringFilter.tick) / 120
+            local alpha = 1 - math.exp(-dt / tuning.steeringSeconds)
+            steeringFilter.value = steeringFilter.value + alpha * (copy.steer - steeringFilter.value)
+            steeringFilter.tick = tick
+            copy.steer = steeringFilter.value
+        end
+    else
+        steeringFilter = nil
+    end
+    for _, key in ipairs(fields) do controls[key] = copy[key] end
+    return true
+end
+
+local function matchState(prediction)
+    local match = prediction.match
+    local cars = {}
+    for _, entry in pairs(match.cars) do
+        if not entry.vacant then table.insert(cars, entry) end
+    end
+    return {
+        cars = cars, ball = match.ball, pads = match.pads and match.pads.pads or {},
+        tick = match.tick, me = prediction.localIndex and match.cars[prediction.localIndex], owner = match,
+    }
+end
+
+local function worldState(world)
+    local me = { car = world.car, team = 0, index = 1 }
+    return {
+        cars = { me }, ball = world.ball, pads = world.pads and world.pads.pads or {},
+        tick = world.tick, me = me, owner = world,
+    }
+end
+
+local predictor = BallPrediction.new()
+local function assist(state, controls)
+    local car = state.me and state.me.car
+    local ball = state.ball and state.ball.body
+    if not car or not car.body or not ball then dodge = nil return false end
+    local body = car.body
+    if not autoFlip then dodge = nil end
+    if autoFlip and not dodge and car.isOnGround and body.up.z > 0.7 then
+        local delta = ball.pos + ball.vel * 0.15 - (body.pos + body.vel * 0.15)
+        local forward, side = vector.dot(delta, body.fwd), vector.dot(delta, body.right)
+        if ball.pos.z < 220 and math.abs(delta.z) < 200 and forward > -40
+            and forward < 300 and math.abs(side) < 130 then
+            local angle = math.atan2(side, forward)
+            dodge = { tick = state.tick, pitch = -math.cos(angle), yaw = math.sin(angle) }
+        end
+    end
+    if dodge then
+        local elapsed = (state.tick - dodge.tick) / 120
+        if elapsed < 0 or elapsed > 0.9 then
+            dodge = nil
+        else
+            controls.jump = elapsed < 0.08 or (elapsed >= 0.13 and elapsed < 0.2)
+            controls.pitch = elapsed >= 0.13 and dodge.pitch or 0
+            controls.yaw = elapsed >= 0.13 and dodge.yaw or 0
+            controls.roll = 0
+            return true
+        end
+    end
+    if autoRecover and not car.isOnGround and not car.isFlipping
+        and math.abs(controls.pitch or 0) + math.abs(controls.yaw or 0) + math.abs(controls.roll or 0) < 0.1 then
+        local up = vector.create(0, 0, 1)
+        local heading = vector.create(body.vel.x, body.vel.y, 0)
+        if vector.magnitude(heading) < 300 then heading = vector.create(body.fwd.x, body.fwd.y, 0) end
+        if vector.magnitude(heading) < 1 then heading = vector.create(0, 1, 0) end
+        heading = vector.normalize(heading)
+        controls.roll = math.clamp(3 * math.atan2(vector.dot(up, body.right), vector.dot(up, body.up)) + 0.6 * vector.dot(body.angVel, body.fwd), -1, 1)
+        controls.pitch = math.clamp(3.5 * math.atan2(vector.dot(heading, body.up), vector.dot(heading, body.fwd)) + 0.8 * vector.dot(body.angVel, body.right), -1, 1)
+        controls.yaw = math.clamp(3.5 * math.atan2(vector.dot(heading, body.right), vector.dot(heading, body.fwd)) - 0.8 * vector.dot(body.angVel, body.up), -1, 1)
+        return true
+    end
+    return false
+end
+
+local function drive(state, controls)
+    if enabled then
+        dodge = nil
+        return runBot(state, controls)
+    end
+    return assist(state, controls)
+end
+
+local originalPredictionStep = Prediction.step
+local originalWorldStep = World.step
+local predictionHook, worldHook
+
+local function fail(err)
+    enabled = false
+    resetNexto()
+    autoFlip, autoRecover, dodge = false, false, nil
+    status.Text = "Integration error: " .. tostring(err)
+    refresh()
+end
+
+predictionHook = function(self, controls, ...)
+    if active then
+        lastMatchAt = os.clock()
+        episode = nil
+        demoAttempt, demoPreviousJump, demoLastTick = nil, false, nil
+        practiceSource = "match"
+        if practice then
+            practice = false
+            resetNexto()
+            refresh()
+            status.Text = "Practice disarmed: match detected"
+        end
+        if controls then
+            local ok, err = pcall(function()
+                live = matchState(self)
+                if self.match.phase ~= "play" then dodge = nil resetNexto() end
+                if self.match.phase == "play" and drive(live, controls) then
+                    Protocol.quantize(controls)
+                end
+                if self.match.phase == "play" then recordState(live, controls, "match") end
+            end)
+            if not ok then fail(err) end
+        end
+    end
+    return originalPredictionStep(self, controls, ...)
+end
+
+worldHook = function(self, ...)
+    if active and os.clock() - lastMatchAt > 0.25 then
+        local ok, err = pcall(function()
+            if not Motion.atMenu() and self.car then
+                practiceSource = "training"
+                live = worldState(self)
+                if self.car.controls then learnWallDemo(live, self.car.controls) end
+                drive(live, self.car.controls)
+                if self.car.controls then recordState(live, self.car.controls, "training") end
+            else
+                practiceSource = nil
+                demoAttempt, demoPreviousJump, demoLastTick = nil, false, nil
+                if practice then practice = false refresh() end
+                live, dodge = nil, nil
+                resetNexto()
+            end
+        end)
+        if not ok then fail(err) end
+    end
+    return originalWorldStep(self, ...)
+end
+
+Prediction.step = predictionHook
+World.step = worldHook
+
+local drawings = {}
+local function drawing(kind, index)
+    if not drawings[index] then drawings[index] = Drawing.new(kind) end
+    return drawings[index]
+end
+local visualConnection = runService.RenderStepped:Connect(function()
+    budget = 0
+    for _, item in pairs(drawings) do item.Visible = false end
+    if not live or not workspace.CurrentCamera or not Drawing then return end
+    local ok, err = pcall(function()
+        local camera = workspace.CurrentCamera
+        local function screen(pos)
+            local point, visible = camera:WorldToViewportPoint(Units.pos(pos))
+            return Vector2.new(point.X, point.Y), visible
+        end
+        if showPath and live.ball and live.ball.body then
+            predictor:run(live.ball, 2, 4)
+            local points = predictor.points
+            local previous, previousVisible = screen(live.ball.body.pos)
+            local marked = false
+            for i = 2, #points do
+                local position, visible = screen(points[i])
+                if visible and previousVisible then
+                    local line = drawing("Line", "path" .. i)
+                    line.From, line.To = previous, position
+                    line.Color, line.Thickness, line.Visible = Color3.fromRGB(100, 200, 255), 2, true
+                end
+                previous, previousVisible = position, visible
+                if not marked and points[i].z < 110 then
+                    local marker = drawing("Circle", "landing")
+                    marker.Position, marker.Radius, marker.NumSides = position, 12, 24
+                    marker.Color, marker.Thickness, marker.Filled, marker.Visible = Color3.fromRGB(100, 200, 255), 2, false, visible
+                    marked = true
+                end
+            end
+        end
+        if showBoost then
+            for i, entry in ipairs(live.cars) do
+                if entry ~= live.me and entry.car and entry.car.body then
+                    local position, visible = screen(entry.car.body.pos + vector.create(0, 0, 180))
+                    local text = drawing("Text", "boost" .. i)
+                    text.Position, text.Visible = position, visible
+                    text.Text, text.Size, text.Center, text.Outline = tostring(math.floor(entry.car.boost or 0)), 16, true, true
+                    text.Color = entry.team == (live.me and live.me.team) and Color3.fromRGB(100, 180, 255) or Color3.fromRGB(255, 160, 80)
+                end
+            end
+        end
+    end)
+    if not ok then
+        showPath, showBoost = false, false
+        status.Text = "Visual error: " .. tostring(err)
+        refresh()
+    end
+end)
+
+local menuVisible = false
+local savedMouseBehavior, savedMouseIcon
+local cursorStep = "TurboBotsCursor"
+local modal = Instance.new("TextButton")
+modal.Name = "CursorUnlock"
+modal.Size = UDim2.fromOffset(1, 1)
+modal.BackgroundTransparency = 1
+modal.TextTransparency = 1
+modal.Modal = true
+modal.Visible = false
+modal.Parent = gui
+if type(hookmetamethod) == "function" and type(checkcaller) == "function" then
+    local oldNewIndex
+    local ok, err = pcall(function()
+        oldNewIndex = hookmetamethod(game, "__newindex", function(object, key, value)
+            if active and menuVisible and object == input and not checkcaller() then
+                if key == "MouseBehavior" then value = Enum.MouseBehavior.Default end
+                if key == "MouseIconEnabled" then value = true end
+            end
+            return oldNewIndex(object, key, value)
+        end)
+    end)
+    if not ok then warn("Turbo Bots cursor hook unavailable: " .. tostring(err)) end
+end
+local function setMenuVisible(visible)
+    if visible == menuVisible then return end
+    menuVisible = visible
+    panel.Visible = visible
+    modal.Visible = visible
+    if visible then
+        savedMouseBehavior = input.MouseBehavior
+        savedMouseIcon = input.MouseIconEnabled
+        input.MouseBehavior = Enum.MouseBehavior.Default
+        input.MouseIconEnabled = true
+        runService:BindToRenderStep(cursorStep, Enum.RenderPriority.Last.Value, function()
+            input.MouseBehavior = Enum.MouseBehavior.Default
+            input.MouseIconEnabled = true
+        end)
+    else
+        runService:UnbindFromRenderStep(cursorStep)
+        input.MouseBehavior = savedMouseBehavior
+        input.MouseIconEnabled = savedMouseIcon
+    end
+end
+
+local function toggleBot()
+    missingBot = nil
+    resetNexto()
+    enabled = not enabled
+    if enabled and (bots[selected] == nextoBot or bots[selected] == sketchBot) then
+        if nextoLoad == "failed" then nextoLoad = "idle" end
+        status.Text = nextoLoad == "ready" and "Enabled" or "Loading Nexto..."
+        loadNexto()
+    else
+        status.Text = enabled and "Enabled" or "Disabled"
+    end
+    refresh()
+end
+
+local keyConnection = input.InputBegan:Connect(function(key)
+    if input:GetFocusedTextBox() then return end
+    if key.KeyCode == Enum.KeyCode.LeftAlt then
+        setMenuVisible(not menuVisible)
+    elseif key.KeyCode == Enum.KeyCode.RightAlt then
+        toggleBot()
+    elseif key.KeyCode == Enum.KeyCode.F6 and recording then
+        local now = os.clock()
+        local ok, err = pcall(function()
+            local unixMs, localTime = timestamp()
+            appendfile(recordFile, httpService:JSONEncode({event = "sync", time = now,
+                elapsed = now - recordStart, unix_ms = unixMs, local_time = localTime}) .. "\n")
+        end)
+        if not ok then stopRecording("Telemetry error: " .. tostring(err))
+        else status.Text = "Telemetry sync marker saved" end
+    end
+end)
+
+local teleportConnection
+if env.TurboBotsTeleportAutoload == true then
+    local queue = queue_on_teleport or (type(syn) == "table" and syn.queue_on_teleport)
+    local ok, source = pcall(function() return readfile("turbo-bots.lua") end)
+    if type(queue) ~= "function" then
+        teleportStatus.Text = "Teleport autoload: queue API unavailable"
+    elseif not ok or type(source) ~= "string" or #source == 0 then
+        teleportStatus.Text = "Teleport autoload: put turbo-bots.lua in executor workspace"
+    else
+        teleportStatus.Text = "Teleport autoload: ready (local file)"
+        local queued = false
+        teleportConnection = player.OnTeleport:Connect(function(state)
+            if not active or queued or state ~= Enum.TeleportState.Started then return end
+            local loader = ("if not game:IsLoaded() then game.Loaded:Wait() end\n" ..
+                "if game.GameId ~= %d then return end\n" ..
+                "getgenv().TurboBotsTeleportAutoload = true\n" ..
+                "local ok, err = pcall(function() local f, e = loadstring(readfile('turbo-bots.lua')); assert(f, e); f() end)\n" ..
+                "if not ok then warn('Turbo Bots autoload failed: ' .. tostring(err)) end"):format(game.GameId)
+            local queuedOk, err = pcall(queue, loader)
+            if queuedOk then
+                queued = true
+                teleportStatus.Text = "Teleport autoload: queued"
+            else
+                teleportStatus.Text = "Teleport queue failed: " .. tostring(err)
+            end
+        end)
+    end
+end
+
+local function unload()
+    if not active then return end
+    active = false
+    stopRecording()
+    resetNexto()
+    keyConnection:Disconnect()
+    if teleportConnection then teleportConnection:Disconnect() end
+    setMenuVisible(false)
+    visualConnection:Disconnect()
+    for _, item in pairs(drawings) do pcall(function() item:Remove() end) end
+    if Prediction.step == predictionHook then Prediction.step = originalPredictionStep end
+    if World.step == worldHook then World.step = originalWorldStep end
+    if env.TurboBotsUnload == unload then env.TurboBotsUnload = nil end
+    if env.TurboBotsLive == liveTuning then env.TurboBotsLive = nil end
+    gui:Destroy()
+end
+env.TurboBotsUnload = unload
+
+selectButton.MouseButton1Click:Connect(function()
+    missingBot = nil
+    resetNexto()
+    selected = selected % #bots + 1
+    if enabled and (bots[selected] == nextoBot or bots[selected] == sketchBot) then
+        if nextoLoad == "failed" then nextoLoad = "idle" end
+        status.Text = nextoLoad == "ready" and "Enabled" or "Loading Nexto..."
+        loadNexto()
+    else
+        status.Text = enabled and "Enabled" or "Disabled"
+    end
+    refresh()
+end)
+enabledButton.MouseButton1Click:Connect(toggleBot)
+teamButton.MouseButton1Click:Connect(function()
+    teamAssist = not teamAssist
+    refresh()
+end)
+passButton.MouseButton1Click:Connect(function()
+    passAssist = not passAssist
+    passTarget = nil
+    refresh()
+end)
+kickoffButton.MouseButton1Click:Connect(function()
+    kickoffRoute = not kickoffRoute
+    resetNexto()
+    refresh()
+end)
+challengeButton.MouseButton1Click:Connect(function()
+    challengeAssist = not challengeAssist
+    opponentPlay = nil
+    refresh()
+end)
+demolitionButton.MouseButton1Click:Connect(function()
+    demolitionAssist = not demolitionAssist
+    opponentPlay = nil
+    refresh()
+end)
+avoidanceButton.MouseButton1Click:Connect(function()
+    avoidanceAssist = not avoidanceAssist
+    avoidanceDecision = nil
+    refresh()
+end)
+fakeButton.MouseButton1Click:Connect(function()
+    fakeAssist = not fakeAssist
+    opponentPlay = nil
+    refresh()
+end)
+practiceButton.MouseButton1Click:Connect(function()
+    if not practice and (practiceSource ~= "training" or os.clock() - lastMatchAt <= 0.25) then
+        status.Text = "Open local training before enabling practice"
+        return
+    end
+    practice = not practice
+    episode = nil
+    resetNexto()
+    refresh()
+end)
+mechanicButton.MouseButton1Click:Connect(function()
+    mechanic = mechanic % #mechanics + 1
+    resetNexto()
+    refresh()
+end)
+applyButton.MouseButton1Click:Connect(function()
+    applyLearning = not applyLearning
+    resetNexto()
+    refresh()
+end)
+flipButton.MouseButton1Click:Connect(function() autoFlip = not autoFlip refresh() end)
+recoverButton.MouseButton1Click:Connect(function() autoRecover = not autoRecover refresh() end)
+pathButton.MouseButton1Click:Connect(function()
+    if not Drawing then status.Text = "Drawing API unavailable" return end
+    showPath = not showPath
+    refresh()
+end)
+boostButton.MouseButton1Click:Connect(function()
+    if not Drawing then status.Text = "Drawing API unavailable" return end
+    showBoost = not showBoost
+    refresh()
+end)
+recordButton.MouseButton1Click:Connect(function()
+    if recording then
+        stopRecording("Telemetry saved: " .. recordFile)
+        return
+    end
+    if type(writefile) ~= "function" or type(appendfile) ~= "function" then
+        status.Text = "Telemetry requires writefile and appendfile"
+        return
+    end
+    local file = "turbo-telemetry-" .. httpService:GenerateGUID(false) .. ".jsonl"
+    local started = os.clock()
+    local ok, err = pcall(function()
+        local unixMs, localTime = timestamp()
+        writefile(file, httpService:JSONEncode({event = "recording_start", time = started,
+            elapsed = 0, unix_ms = unixMs, local_time = localTime}) .. "\n")
+    end)
+    if not ok then status.Text = "Telemetry error: " .. tostring(err) return end
+    recordFile, recordLast, recordStart, recording = file, -math.huge, started, true
+    recordButton.Text = "Telemetry: Recording"
+    status.Text = "Recording: " .. file
+end)
+unloadButton.MouseButton1Click:Connect(unload)
+setMenuVisible(true)
+recordButton.Text = "Telemetry: Off"
+refresh()
+settingsReady = true
+if enabled then
+    status.Text = "Enabled"
+    if bots[selected] == nextoBot or bots[selected] == sketchBot then
+        status.Text = "Loading Nexto..."
+        loadNexto()
+    end
+end
