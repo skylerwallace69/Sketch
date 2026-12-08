@@ -102,6 +102,10 @@ local practiceButton = button("")
 local mechanicButton = button("")
 local applyButton = button("")
 local teamButton = button("")
+local experimentalButton = button("")
+local sketchMechanicsButton = button("")
+local experimentalHint = label("All on excludes practice; all off stops practice", 28)
+experimentalHint.TextSize = 12
 local passButton = button("")
 local kickoffButton = button("")
 local challengeButton = button("")
@@ -115,6 +119,25 @@ local practiceStatus = label("", 38)
 practiceStatus.TextSize = 12
 local settingsStatus = label("Settings: loading", 38)
 settingsStatus.TextSize = 12
+local profileName = Instance.new("TextBox")
+profileName.Size = UDim2.new(1, -28, 0, 34)
+profileName.BackgroundColor3 = Color3.fromRGB(47, 57, 78)
+profileName.TextColor3 = Color3.new(1, 1, 1)
+profileName.Font, profileName.TextSize = Enum.Font.Gotham, 14
+profileName.PlaceholderText, profileName.Text = "Profile name", ""
+profileName.ClearTextOnFocus = false
+profileName.Parent = panel
+local profileDropdown = button("Profile: Default ▾")
+local profileOptions = Instance.new("Frame")
+profileOptions.Size = UDim2.new(1, -28, 0, 0)
+profileOptions.BackgroundTransparency = 1
+profileOptions.Visible = false
+profileOptions.Parent = panel
+local profileLayout = Instance.new("UIListLayout")
+profileLayout.Parent = profileOptions
+local profileSave = button("Save named profile")
+local profileLoad = button("Load selected profile")
+local teleportButton = button("")
 local teleportStatus = label("Teleport autoload: off", 38)
 teleportStatus.TextSize = 12
 local unloadButton = button("Unload")
@@ -130,6 +153,7 @@ local kickoffRoute = false
 local kickoffState
 local challengeAssist, demolitionAssist, fakeAssist = false, false, false
 local avoidanceAssist, avoidanceDecision = false, nil
+local teleportAutoload = false
 local opponentPlay, nextoBaseline
 local live, dodge
 local fields = { "throttle", "steer", "pitch", "yaw", "roll", "jump", "boost", "handbrake" }
@@ -137,6 +161,7 @@ local sketch
 local recording, recordFile, recordLast, recordStart = false, nil, 0, 0
 local recordPrevious, recordCooldown
 local practice, applyLearning, episode = false, false, nil
+local sketchMechanics = true
 local practiceSource
 local mechanics = {"Wall air dribble", "Flip reset", "Musty", "Double tap"}
 local mechanic = 1
@@ -577,6 +602,7 @@ local function sketchStep(state, controls)
             end
         end
     end
+    if not sketchMechanics then episode = nil sketch = {} return end
     if training then
         controls.throttle, controls.steer, controls.pitch, controls.yaw, controls.roll = 0, 0, 0, 0, 0
         controls.jump, controls.boost, controls.handbrake = false, false, false
@@ -780,7 +806,8 @@ local function settingsSnapshot()
         teamAssist = teamAssist, passAssist = passAssist, kickoffRoute = kickoffRoute,
         challengeAssist = challengeAssist, demolitionAssist = demolitionAssist,
         avoidanceAssist = avoidanceAssist, fakeAssist = fakeAssist,
-        applyLearning = applyLearning, mechanic = mechanics[mechanic], tuning = tuning}
+        applyLearning = applyLearning, sketchMechanics = sketchMechanics, mechanic = mechanics[mechanic], tuning = tuning,
+        teleportAutoload = teleportAutoload}
 end
 saveSettings = function()
     if not settingsReady then return end
@@ -788,17 +815,22 @@ saveSettings = function()
     local ok, err = pcall(function() writefile(settingsFile, httpService:JSONEncode(settingsSnapshot())) end)
     settingsStatus.Text = ok and "Settings: saved" or ("Settings save failed: " .. tostring(err))
 end
-local function loadSettings()
-    if type(readfile) ~= "function" then settingsStatus.Text = "Settings: defaults (readfile unavailable)" return end
-    if type(isfile) == "function" then
-        local ok, exists = pcall(isfile, settingsFile)
-        if ok and not exists then settingsStatus.Text = "Settings: defaults (no saved file)" return end
+local function loadSettings(data)
+    if data == nil and type(readfile) ~= "function" then settingsStatus.Text = "Settings: defaults (readfile unavailable)" return end
+    if data == nil then
+        if type(isfile) == "function" then
+            local ok, exists = pcall(isfile, settingsFile)
+            if ok and not exists then settingsStatus.Text = "Settings: defaults (no saved file)" return end
+        end
+        local ok, result = pcall(function() return httpService:JSONDecode(readfile(settingsFile)) end)
+        if ok then data = result end
     end
-    local ok, data = pcall(function() return httpService:JSONDecode(readfile(settingsFile)) end)
-    if not ok or type(data) ~= "table" or data.version ~= 1 then
+    if type(data) ~= "table" or data.version ~= 1 then
         settingsStatus.Text = "Settings: missing or invalid file; defaults used"
         return
     end
+    selected, missingBot, mechanic = 1, nil, 1
+    for name, spec in pairs(tuningSpec) do tuning[name] = spec.default end
     local function boolean(name, default)
         if type(data[name]) == "boolean" then return data[name] end
         return default
@@ -811,6 +843,7 @@ local function loadSettings()
     challengeAssist, demolitionAssist = boolean("challengeAssist", false), boolean("demolitionAssist", false)
     avoidanceAssist, fakeAssist = boolean("avoidanceAssist", false), boolean("fakeAssist", false)
     applyLearning = boolean("applyLearning", false)
+    sketchMechanics = boolean("sketchMechanics", true)
     if type(data.mechanic) == "string" then
         for i, name in ipairs(mechanics) do if name == data.mechanic then mechanic = i break end end
     end
@@ -832,6 +865,7 @@ local function loadSettings()
         if found then selected = found else missingBot = data.bot end
     end
     enabled = not missingBot and boolean("enabled", false)
+    teleportAutoload = boolean("teleportAutoload", false)
     settingsStatus.Text = missingBot and "Settings: bot missing or ambiguous; disabled" or "Settings: loaded"
 end
 loadSettings()
@@ -846,8 +880,13 @@ refresh = function()
     boostButton.Text = "Boost display: " .. (showBoost and "On" or "Off")
     practiceButton.Text = "Mechs practice: " .. (practice and "On" or "Off")
     mechanicButton.Text = "Train: " .. mechanics[mechanic]
-    applyButton.Text = "Use learned lead in match: " .. (applyLearning and "On" or "Off")
+    applyButton.Text = "Learned lead (experimental): " .. (applyLearning and "On" or "Off")
     teamButton.Text = "Team spacing (experimental): " .. (teamAssist and "On" or "Off")
+    local allExperimental = teamAssist and passAssist and kickoffRoute and challengeAssist
+        and demolitionAssist and avoidanceAssist and fakeAssist and applyLearning and sketchMechanics
+    experimentalButton.Text = "All experimental: " .. (allExperimental and "On" or "Off / mixed")
+    sketchMechanicsButton.Text = "Sketch mechanics (experimental): " .. (sketchMechanics and "On" or "Off")
+    teleportButton.Text = "Teleport autoload: " .. (teleportAutoload and "On" or "Off")
     passButton.Text = "Passing (experimental): " .. (passAssist and "On" or "Off")
     kickoffButton.Text = "Kickoff route (experimental): " .. (kickoffRoute and "On" or "Off")
     challengeButton.Text = "Opponent flick/challenge (experimental): " .. (challengeAssist and "On" or "Off")
@@ -1218,12 +1257,12 @@ local function runBot(state, controls)
     end
     if avoiding or passTarget ~= nil or opponentPlay and opponentPlay.kind then
         steeringFilter = nil
-    elseif bots[selected] == sketchBot and body and body.up and body.vel and body.fwd
+    elseif sketchMechanics and bots[selected] == sketchBot and body and body.up and body.vel and body.fwd
         and car.isOnGround and not car.isFlipping and not car.isDemoed
         and body.up.z > 0.9 and not copy.jump and not copy.handbrake
         and nx.kickTick ~= nil and nx.kickTick ~= false then
         steeringFilter = nil
-    elseif bots[selected] == sketchBot and body and body.up and body.vel and body.fwd
+    elseif sketchMechanics and bots[selected] == sketchBot and body and body.up and body.vel and body.fwd
         and car.isOnGround and not car.isFlipping and not car.isDemoed
         and body.up.z > 0.9 and not copy.jump and not copy.handbrake
         and type(tick) == "number" and type(copy.steer) == "number"
@@ -1512,34 +1551,44 @@ local keyConnection = input.InputBegan:Connect(function(key)
     end
 end)
 
-local teleportConnection
-if env.TurboBotsTeleportAutoload == true then
-    local queue = queue_on_teleport or (type(syn) == "table" and syn.queue_on_teleport)
-    local ok, source = pcall(function() return readfile("turbo-bots.lua") end)
-    if type(queue) ~= "function" then
-        teleportStatus.Text = "Teleport autoload: queue API unavailable"
-    elseif not ok or type(source) ~= "string" or #source == 0 then
-        teleportStatus.Text = "Teleport autoload: put turbo-bots.lua in executor workspace"
-    else
-        teleportStatus.Text = "Teleport autoload: ready (local file)"
-        local queued = false
-        teleportConnection = player.OnTeleport:Connect(function(state)
-            if not active or queued or state ~= Enum.TeleportState.Started then return end
-            local loader = ("if not game:IsLoaded() then game.Loaded:Wait() end\n" ..
-                "if game.GameId ~= %d then return end\n" ..
-                "getgenv().TurboBotsTeleportAutoload = true\n" ..
-                "local ok, err = pcall(function() local f, e = loadstring(readfile('turbo-bots.lua')); assert(f, e); f() end)\n" ..
-                "if not ok then warn('Turbo Bots autoload failed: ' .. tostring(err)) end"):format(game.GameId)
-            local queuedOk, err = pcall(queue, loader)
-            if queuedOk then
-                queued = true
-                teleportStatus.Text = "Teleport autoload: queued"
-            else
-                teleportStatus.Text = "Teleport queue failed: " .. tostring(err)
-            end
-        end)
+local queue = queue_on_teleport or (type(syn) == "table" and syn.queue_on_teleport)
+local queued = false
+local function updateTeleportStatus()
+    if not teleportAutoload then teleportStatus.Text = "Teleport autoload: off" return end
+    if type(queue) ~= "function" or type(readfile) ~= "function" or type(writefile) ~= "function" then
+        teleportStatus.Text = "Teleport autoload: requires queue and file APIs"
+        return
     end
+    local ok, source = pcall(readfile, "turbo-bots.lua")
+    teleportStatus.Text = ok and type(source) == "string" and #source > 0
+        and "Teleport autoload: ready (local file)" or "Teleport autoload: put turbo-bots.lua in workspace"
 end
+local teleportConnection = player.OnTeleport:Connect(function(state)
+    if state == Enum.TeleportState.Failed then queued = false updateTeleportStatus() return end
+    if not active or not teleportAutoload or queued or state ~= Enum.TeleportState.Started then return end
+    if type(queue) ~= "function" or type(readfile) ~= "function" or type(writefile) ~= "function" then
+        updateTeleportStatus() return
+    end
+    local ok, source = pcall(readfile, "turbo-bots.lua")
+    if not ok or type(source) ~= "string" or #source == 0 then updateTeleportStatus() return end
+    local saved, data = pcall(function() return httpService:JSONDecode(readfile(settingsFile)) end)
+    if not saved or type(data) ~= "table" or data.teleportAutoload ~= true then
+        teleportStatus.Text = "Teleport autoload: save settings before queueing" return
+    end
+    local loader = ("if not game:IsLoaded() then game.Loaded:Wait() end\n" ..
+        "if game.GameId ~= %d then return end\n" ..
+        "if getgenv().TurboBotsAutoloadJob == game.JobId and game.JobId ~= '' then return end\n" ..
+        "local ok, err = pcall(function() local h = game:GetService('HttpService'); " ..
+        "local s = h:JSONDecode(readfile('turbo-bots-settings-v1.json')); " ..
+        "if type(s) ~= 'table' or s.teleportAutoload ~= true then return end; " ..
+        "local f, e = loadstring(readfile('turbo-bots.lua')); assert(f, e); f(); " ..
+        "getgenv().TurboBotsAutoloadJob = game.JobId end)\n" ..
+        "if not ok then warn('Turbo Bots autoload failed: ' .. tostring(err)) end"):format(game.GameId)
+    local queuedOk, err = pcall(queue, loader)
+    if queuedOk then queued = true teleportStatus.Text = "Teleport autoload: queued"
+    else teleportStatus.Text = "Teleport queue failed: " .. tostring(err) end
+end)
+updateTeleportStatus()
 
 local function unload()
     if not active then return end
@@ -1559,6 +1608,119 @@ local function unload()
 end
 env.TurboBotsUnload = unload
 
+local profilesFile = "turbo-bots-profiles-v1.json"
+local profiles, profileSelection, profilesValid = {}, "Default", true
+if type(readfile) == "function" then
+    local exists = true
+    if type(isfile) == "function" then
+        local ok, result = pcall(isfile, profilesFile)
+        if ok then exists = result else profilesValid = false end
+    end
+    if exists then
+        local ok, data = pcall(function() return httpService:JSONDecode(readfile(profilesFile)) end)
+        if ok and type(data) == "table" and data.version == 1 and type(data.profiles) == "table" then
+            profiles = data.profiles
+        elseif ok or type(isfile) == "function" then
+            profilesValid = false
+            settingsStatus.Text = "Profiles: invalid file; save blocked"
+        end
+    end
+end
+local function rebuildProfiles()
+    for _, child in ipairs(profileOptions:GetChildren()) do
+        if child:IsA("TextButton") then child:Destroy() end
+    end
+    local names = {"Default"}
+    local others = {}
+    for name, value in pairs(profiles) do
+        if type(name) == "string" and #name > 0 and #name <= 40 and name ~= "Default"
+            and type(value) == "table" and value.version == 1 then table.insert(others, name) end
+    end
+    table.sort(others)
+    for _, name in ipairs(others) do table.insert(names, name) end
+    for _, name in ipairs(names) do
+        local option = Instance.new("TextButton")
+        option.Size = UDim2.new(1, 0, 0, 30)
+        option.BackgroundColor3 = Color3.fromRGB(47, 57, 78)
+        option.TextColor3 = Color3.new(1, 1, 1)
+        option.Font, option.TextSize, option.Text = Enum.Font.Gotham, 14, name
+        option.Parent = profileOptions
+        option.MouseButton1Click:Connect(function()
+            profileSelection = name
+            profileDropdown.Text = "Profile: " .. name .. " ▾"
+            profileOptions.Visible = false
+        end)
+    end
+    profileOptions.Size = UDim2.new(1, -28, 0, #names * 30)
+end
+rebuildProfiles()
+profileDropdown.MouseButton1Click:Connect(function() profileOptions.Visible = not profileOptions.Visible end)
+profileSave.MouseButton1Click:Connect(function()
+    local name = profileName.Text:match("^%s*(.-)%s*$")
+    if name == "" or #name > 40 or name == "Default" then
+        settingsStatus.Text = "Profiles: enter a name (1–40 characters, not Default)" return
+    end
+    if not profilesValid or type(writefile) ~= "function" or type(readfile) ~= "function"
+        or type(isfile) ~= "function" then
+        settingsStatus.Text = "Profiles: file APIs unavailable or invalid profile file" return
+    end
+    local snapshot = settingsSnapshot()
+    snapshot.teleportAutoload = nil
+    local old = profiles[name]
+    profiles[name] = snapshot
+    local ok, err = pcall(function()
+        writefile(profilesFile, httpService:JSONEncode({version = 1, profiles = profiles}))
+    end)
+    if not ok then profiles[name] = old settingsStatus.Text = "Profile save failed: " .. tostring(err) return end
+    profileSelection = name
+    profileDropdown.Text = "Profile: " .. name .. " ▾"
+    rebuildProfiles()
+    settingsStatus.Text = "Profile saved: " .. name
+end)
+profileLoad.MouseButton1Click:Connect(function()
+    local data = profiles[profileSelection]
+    local fallback = profileSelection == "Default" or type(data) ~= "table" or data.version ~= 1
+    if fallback then data = {version = 1} end
+    local teleportPreference = teleportAutoload
+    loadSettings(data)
+    teleportAutoload = teleportPreference
+    practice = false
+    resetNexto()
+    if enabled and (bots[selected] == nextoBot or bots[selected] == sketchBot) then
+        if nextoLoad == "failed" then nextoLoad = "idle" end
+        loadNexto()
+    end
+    status.Text = enabled and "Enabled" or "Disabled"
+    refresh()
+    settingsStatus.Text = fallback and "Profile: defaults loaded" or ("Profile loaded: " .. profileSelection)
+end)
+teleportButton.MouseButton1Click:Connect(function()
+    teleportAutoload = not teleportAutoload
+    refresh()
+    updateTeleportStatus()
+end)
+experimentalButton.MouseButton1Click:Connect(function()
+    local value = not (teamAssist and passAssist and kickoffRoute and challengeAssist
+        and demolitionAssist and avoidanceAssist and fakeAssist and applyLearning and sketchMechanics)
+    teamAssist, passAssist, kickoffRoute = value, value, value
+    challengeAssist, demolitionAssist, avoidanceAssist, fakeAssist = value, value, value, value
+    applyLearning, sketchMechanics = value, value
+    if not value then
+        practice = false
+        demoAttempt, demoPreviousJump, demoLastTick = nil, false, nil
+    end
+    resetNexto()
+    refresh()
+end)
+sketchMechanicsButton.MouseButton1Click:Connect(function()
+    sketchMechanics = not sketchMechanics
+    if not sketchMechanics then
+        practice = false
+        demoAttempt, demoPreviousJump, demoLastTick = nil, false, nil
+    end
+    resetNexto()
+    refresh()
+end)
 selectButton.MouseButton1Click:Connect(function()
     missingBot = nil
     resetNexto()
@@ -1608,6 +1770,10 @@ fakeButton.MouseButton1Click:Connect(function()
     refresh()
 end)
 practiceButton.MouseButton1Click:Connect(function()
+    if not practice and not sketchMechanics then
+        status.Text = "Enable Sketch mechanics before practice"
+        return
+    end
     if not practice and (practiceSource ~= "training" or os.clock() - lastMatchAt <= 0.25) then
         status.Text = "Open local training before enabling practice"
         return
