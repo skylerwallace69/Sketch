@@ -9,143 +9,366 @@ local shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local sim = shared:WaitForChild("Sim")
 local net = shared:WaitForChild("Net")
 local client = player:WaitForChild("PlayerScripts"):WaitForChild("Client")
-local World = require(sim:WaitForChild("World"))
 local Prediction = require(net:WaitForChild("Prediction"))
 local Protocol = require(net:WaitForChild("Protocol"))
-local Motion = require(client:WaitForChild("Motion"))
 local Units = require(client:WaitForChild("Units"))
 local BallPrediction = require(sim:WaitForChild("BallPrediction"))
 local input = game:GetService("UserInputService")
 local runService = game:GetService("RunService")
 local httpService = game:GetService("HttpService")
 
-local gui = Instance.new("ScreenGui")
-gui.Name = "TurboBotsMenu"
-gui.ResetOnSpawn = false
-gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-gui.DisplayOrder = 2147483647
-gui.Parent = player:WaitForChild("PlayerGui")
+local function createMenu(player)
+    local palette = {
+        canvas = Color3.fromRGB(16, 21, 30),
+        surface = Color3.fromRGB(23, 31, 43),
+        border = Color3.fromRGB(50, 64, 82),
+        text = Color3.fromRGB(234, 240, 247),
+        muted = Color3.fromRGB(170, 185, 204),
+        accent = Color3.fromRGB(121, 229, 214),
+        selected = Color3.fromRGB(35, 61, 68),
+        danger = Color3.fromRGB(255, 171, 167),
+    }
+    local function round(instance, radius)
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, radius)
+        corner.Parent = instance
+    end
 
-local panel = Instance.new("ScrollingFrame")
-panel.Size = UDim2.new(0, 300, 0.9, 0)
-panel.Position = UDim2.new(0, 24, 0.05, 0)
-panel.AutomaticCanvasSize = Enum.AutomaticSize.Y
-panel.CanvasSize = UDim2.new(0, 0, 0, 0)
-panel.ScrollBarThickness = 6
-panel.BackgroundColor3 = Color3.fromRGB(19, 23, 35)
-panel.BorderSizePixel = 0
-panel.Active = true
-panel.Draggable = true
-panel.Parent = gui
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "TurboBotsMenu"
+    gui.ResetOnSpawn = false
+    gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    gui.DisplayOrder = 2147483647
+    gui.Parent = player:WaitForChild("PlayerGui")
 
-local corner = Instance.new("UICorner")
-corner.CornerRadius = UDim.new(0, 12)
-corner.Parent = panel
-local stroke = Instance.new("UIStroke")
-stroke.Color = Color3.fromRGB(64, 77, 107)
-stroke.Parent = panel
-local padding = Instance.new("UIPadding")
-padding.PaddingTop = UDim.new(0, 14)
-padding.Parent = panel
-local layout = Instance.new("UIListLayout")
-layout.Padding = UDim.new(0, 8)
-layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-layout.Parent = panel
+    local panel = Instance.new("Frame")
+    panel.Size = UDim2.new(0.9, 0, 0.8, 0)
+    panel.Position = UDim2.new(0.05, 0, 0.1, 0)
+    panel.BackgroundColor3 = palette.canvas
+    panel.BorderSizePixel = 0
+    panel.Active = true
+    panel.Draggable = true
+    panel.Parent = gui
 
-local function label(text, height)
-    local item = Instance.new("TextLabel")
-    item.Size = UDim2.new(1, -28, 0, height)
-    item.BackgroundTransparency = 1
-    item.TextColor3 = Color3.fromRGB(230, 230, 240)
-    item.Font = Enum.Font.Gotham
-    item.TextSize = 14
-    item.TextWrapped = true
-    item.Text = text
-    item.Parent = panel
-    return item
+    round(panel, 14)
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = palette.border
+    stroke.Parent = panel
+    local header = Instance.new("TextLabel")
+    header.Size = UDim2.new(1, -115, 0, 46)
+    header.Position = UDim2.fromOffset(20, 5)
+    header.BackgroundTransparency = 1
+    header.Font = Enum.Font.GothamBold
+    header.TextSize = 20
+    header.TextXAlignment = Enum.TextXAlignment.Left
+    header.TextColor3 = palette.text
+    header.Text = "Turbo Soccer"
+    header.Parent = panel
+
+    local hide = Instance.new("TextButton")
+    hide.AnchorPoint = Vector2.new(1, 0)
+    hide.Position = UDim2.new(1, -16, 0, 13)
+    hide.Size = UDim2.fromOffset(64, 30)
+    hide.BackgroundColor3 = palette.surface
+    hide.BorderSizePixel = 0
+    hide.Font = Enum.Font.GothamMedium
+    hide.TextSize = 13
+    hide.TextColor3 = palette.muted
+    hide.Text = "Hide"
+    hide.Parent = panel
+    round(hide, 6)
+
+    local divider = Instance.new("Frame")
+    divider.Position = UDim2.new(0, 16, 0, 54)
+    divider.Size = UDim2.new(1, -32, 0, 1)
+    divider.BackgroundColor3 = palette.border
+    divider.BorderSizePixel = 0
+    divider.Parent = panel
+
+    local grip = Instance.new("TextButton")
+    grip.Name = "ResizeGrip"
+    grip.AnchorPoint = Vector2.new(1, 1)
+    grip.Position = UDim2.new(1, -3, 1, -3)
+    grip.Size = UDim2.fromOffset(24, 24)
+    grip.BackgroundTransparency = 1
+    grip.Text = "◢"
+    grip.TextColor3 = palette.muted
+    grip.TextSize = 14
+    grip.ZIndex = 5
+    grip.Parent = panel
+
+    local navigation = Instance.new("ScrollingFrame")
+    navigation.Position = UDim2.fromOffset(14, 66)
+    navigation.Size = UDim2.new(0, 116, 1, -136)
+    navigation.BackgroundColor3 = palette.surface
+    navigation.BorderSizePixel = 0
+    navigation.ScrollBarThickness = 3
+    navigation.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    navigation.CanvasSize = UDim2.new()
+    navigation.Parent = panel
+    round(navigation, 9)
+    local navPadding = Instance.new("UIPadding")
+    navPadding.PaddingTop = UDim.new(0, 6)
+    navPadding.PaddingBottom = UDim.new(0, 6)
+    navPadding.PaddingLeft = UDim.new(0, 6)
+    navPadding.PaddingRight = UDim.new(0, 6)
+    navPadding.Parent = navigation
+    local navLayout = Instance.new("UIListLayout")
+    navLayout.Padding = UDim.new(0, 4)
+    navLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    navLayout.Parent = navigation
+
+    local pages, tabs = {}, {}
+    local currentPage
+    local ui = {gui = gui, panel = panel, grip = grip, hide = hide}
+    local pageCount, itemCount = 0, 0
+    local function showPage(name)
+        for key, item in pairs(pages) do
+            local selected = key == name
+            item.Visible = selected
+            tabs[key].TextColor3 = selected and palette.accent or palette.muted
+            tabs[key].BackgroundColor3 = selected and palette.selected or palette.surface
+        end
+    end
+
+    local function page(name)
+        pageCount, itemCount = pageCount + 1, 0
+        local scroll = Instance.new("ScrollingFrame")
+        scroll.Position = UDim2.fromOffset(142, 66)
+        scroll.Size = UDim2.new(1, -156, 1, -136)
+        scroll.BackgroundTransparency = 1
+        scroll.BorderSizePixel = 0
+        scroll.ScrollBarThickness = 4
+        scroll.ScrollBarImageColor3 = palette.muted
+        scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        scroll.CanvasSize = UDim2.new()
+        scroll.Visible = false
+        scroll.Parent = panel
+        local layout = Instance.new("UIListLayout")
+        layout.Padding = UDim.new(0, 8)
+        layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+        layout.SortOrder = Enum.SortOrder.LayoutOrder
+        layout.Parent = scroll
+        local tab = Instance.new("TextButton")
+        tab.Size = UDim2.new(1, 0, 0, 34)
+        tab.BackgroundColor3 = palette.surface
+        tab.BorderSizePixel = 0
+        tab.TextColor3 = palette.muted
+        tab.Font = Enum.Font.GothamMedium
+        tab.TextSize = 13
+        tab.TextWrapped = true
+        tab.Text = name
+        tab.LayoutOrder = pageCount
+        tab.Parent = navigation
+        round(tab, 6)
+        pages[name], tabs[name] = scroll, tab
+        tab.Activated:Connect(function()
+            if ui.onPageChanged then ui.onPageChanged() end
+            showPage(name)
+        end)
+        currentPage = scroll
+        return tab
+    end
+
+    local function label(text, height)
+        itemCount = itemCount + 1
+        local item = Instance.new("TextLabel")
+        item.LayoutOrder = itemCount
+        item.Size = UDim2.new(1, -12, 0, height)
+        item.BackgroundTransparency = 1
+        item.TextColor3 = palette.muted
+        item.Font = Enum.Font.Gotham
+        item.TextSize = 14
+        item.TextWrapped = true
+        item.TextXAlignment = Enum.TextXAlignment.Left
+        item.Text = text
+        item.Parent = currentPage
+        return item
+    end
+
+    local function button(text)
+        itemCount = itemCount + 1
+        local item = Instance.new("TextButton")
+        item.LayoutOrder = itemCount
+        item.Size = UDim2.new(1, -12, 0, 38)
+        item.BackgroundColor3 = palette.surface
+        item.BorderSizePixel = 0
+        item.AutoButtonColor = true
+        item.TextColor3 = palette.text
+        item.Font = Enum.Font.GothamMedium
+        item.TextSize = 14
+        item.Text = text
+        item.TextTruncate = Enum.TextTruncate.AtEnd
+        item.Parent = currentPage
+        round(item, 7)
+        local outline = Instance.new("UIStroke")
+        outline.Color = palette.border
+        outline.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        outline.Parent = item
+        return item
+    end
+
+    page("Overview")
+    ui.selectButton = button("")
+    ui.enabledButton = button("")
+    ui.enabledButton.Size = UDim2.new(1, -12, 0, 44)
+    ui.enabledButton.Font = Enum.Font.GothamBold
+    local hints = label("", 24)
+    hints.TextSize = 12
+    ui.hints = hints
+    ui.manualButton = button("")
+    local function slider()
+        local track = button("")
+        local fill = Instance.new("Frame")
+        fill.Size = UDim2.new(0, 0, 0, 4)
+        fill.Position = UDim2.new(0, 0, 1, -4)
+        fill.BackgroundColor3 = palette.accent
+        fill.BorderSizePixel = 0
+        fill.Parent = track
+        return track, fill
+    end
+    ui.manualDelay, ui.manualFill = slider()
+    ui.steeringSmoothing, ui.steeringFill = slider()
+    local status = Instance.new("TextLabel")
+    status.Name = "Status"
+    status.Position = UDim2.new(0, 14, 1, -60)
+    status.Size = UDim2.new(1, -44, 0, 46)
+    status.BackgroundColor3 = palette.surface
+    status.BorderSizePixel = 0
+    status.Font = Enum.Font.GothamMedium
+    status.TextSize = 13
+    status.TextColor3 = palette.muted
+    status.TextXAlignment = Enum.TextXAlignment.Left
+    status.TextWrapped = true
+    status.TextTruncate = Enum.TextTruncate.AtEnd
+    status.Text = "Disabled"
+    status.Parent = panel
+    round(status, 8)
+    local statusPadding = Instance.new("UIPadding")
+    statusPadding.PaddingLeft = UDim.new(0, 12)
+    statusPadding.PaddingRight = UDim.new(0, 12)
+    statusPadding.Parent = status
+    ui.status = status
+
+    page("Assists")
+    ui.flipButton = button("")
+    ui.recoverButton = button("")
+    ui.pathButton = button("")
+    ui.boostButton = button("")
+    page("Telemetry")
+    ui.recordButton = button("")
+    ui.applyButton = button("")
+    ui.practiceStatus = label("", 38)
+    ui.practiceStatus.TextSize = 12
+    page("Experimental")
+    ui.teamButton = button("")
+    ui.experimentalButton = button("")
+    ui.sketchMechanicsButton = button("")
+    ui.passButton = button("")
+    ui.kickoffButton = button("")
+    ui.challengeButton = button("")
+    ui.demolitionButton = button("")
+    ui.avoidanceButton = button("")
+    ui.fakeButton = button("")
+    ui.challengeButton.TextSize, ui.demolitionButton.TextSize, ui.fakeButton.TextSize = 12, 12, 12
+    local opponentHint = label("Sketch matches only; falls back to Nexto", 28)
+    opponentHint.TextSize = 12
+    page("Settings")
+    ui.replaySkipButton = button("")
+    local shortcutHeading = label("KEYBOARD SHORTCUTS", 24)
+    shortcutHeading.Font = Enum.Font.GothamBold
+    shortcutHeading.TextColor3 = palette.text
+    ui.botKeyButton = button("")
+    ui.menuKeyButton = button("")
+    ui.shortcutStatus = label("Click a shortcut, then press a key. Escape cancels.", 38)
+    ui.shortcutStatus.TextSize = 12
+    ui.settingsStatus = label("Settings: loading", 38)
+    ui.settingsStatus.TextSize = 12
+    local profileName = Instance.new("TextBox")
+    itemCount = itemCount + 1
+    profileName.LayoutOrder = itemCount
+    profileName.Size = UDim2.new(1, -12, 0, 38)
+    profileName.BackgroundColor3 = palette.surface
+    profileName.TextColor3 = palette.text
+    profileName.PlaceholderColor3 = palette.muted
+    profileName.Font, profileName.TextSize = Enum.Font.Gotham, 14
+    profileName.PlaceholderText, profileName.Text = "Profile name", ""
+    profileName.ClearTextOnFocus = false
+    profileName.Parent = currentPage
+    round(profileName, 7)
+    ui.profileName = profileName
+    ui.profileDropdown = button("Profile: Default ▾")
+    local profileOptions = Instance.new("Frame")
+    itemCount = itemCount + 1
+    profileOptions.LayoutOrder = itemCount
+    profileOptions.Size = UDim2.new(1, -12, 0, 0)
+    profileOptions.BackgroundTransparency = 1
+    profileOptions.Visible = false
+    profileOptions.Parent = currentPage
+    ui.profileOptions = profileOptions
+    local profileLayout = Instance.new("UIListLayout")
+    profileLayout.Parent = profileOptions
+    ui.profileSave = button("Save named profile")
+    ui.profileLoad = button("Load selected profile")
+    ui.teleportButton = button("")
+    ui.teleportStatus = label("Teleport autoload: off", 38)
+    ui.teleportStatus.TextSize = 12
+    ui.unloadButton = button("Unload script")
+    ui.unloadButton.TextColor3 = palette.danger
+
+    showPage("Overview")
+
+    function ui.setEnabledStyle(enabled)
+        ui.enabledButton.BackgroundColor3 = enabled and palette.selected or palette.accent
+        ui.enabledButton.TextColor3 = enabled and palette.accent or palette.canvas
+    end
+
+    local modal = Instance.new("TextButton")
+    modal.Name = "CursorUnlock"
+    modal.Size = UDim2.fromOffset(1, 1)
+    modal.BackgroundTransparency = 1
+    modal.TextTransparency = 1
+    modal.Modal = true
+    modal.Visible = false
+    modal.Parent = gui
+    ui.modal = modal
+
+    function ui.createProfileOption(name)
+        local option = Instance.new("TextButton")
+        option.Size = UDim2.new(1, 0, 0, 30)
+        option.BackgroundColor3 = palette.surface
+        option.TextColor3 = palette.text
+        option.TextTruncate = Enum.TextTruncate.AtEnd
+        option.Font, option.TextSize, option.Text = Enum.Font.Gotham, 14, name
+        option.Parent = profileOptions
+        return option
+    end
+
+    return ui
 end
 
-local function button(text)
-    local item = Instance.new("TextButton")
-    item.Size = UDim2.new(1, -28, 0, 34)
-    item.BackgroundColor3 = Color3.fromRGB(47, 57, 78)
-    item.BorderSizePixel = 0
-    item.AutoButtonColor = true
-    item.TextColor3 = Color3.new(1, 1, 1)
-    item.Font = Enum.Font.Gotham
-    item.TextSize = 14
-    item.Text = text
-    item.Parent = panel
-    local round = Instance.new("UICorner")
-    round.CornerRadius = UDim.new(0, 7)
-    round.Parent = item
-    return item
-end
-
-local title = label("TURBO  /  BOT CONTROL", 24)
-title.Font = Enum.Font.GothamBold
-title.TextSize = 16
-title.TextColor3 = Color3.fromRGB(130, 192, 255)
-local selectButton = button("")
-local enabledButton = button("")
-local status = label("Disabled", 30)
-status.TextColor3 = Color3.fromRGB(180, 192, 211)
-local hints = label("Right Alt: bot  •  Left Alt: menu", 20)
-hints.TextSize = 12
-hints.TextColor3 = Color3.fromRGB(153, 169, 193)
-local flipButton = button("")
-local recoverButton = button("")
-local pathButton = button("")
-local boostButton = button("")
-local recordButton = button("")
-local practiceButton = button("")
-local mechanicButton = button("")
-local applyButton = button("")
-local teamButton = button("")
-local experimentalButton = button("")
-local sketchMechanicsButton = button("")
-local experimentalHint = label("All on excludes practice; all off stops practice", 28)
-experimentalHint.TextSize = 12
-local passButton = button("")
-local kickoffButton = button("")
-local challengeButton = button("")
-local demolitionButton = button("")
-local avoidanceButton = button("")
-local fakeButton = button("")
-challengeButton.TextSize, demolitionButton.TextSize, fakeButton.TextSize = 12, 12, 12
-local opponentHint = label("Sketch matches only; falls back to Nexto", 28)
-opponentHint.TextSize = 12
-local practiceStatus = label("", 38)
-practiceStatus.TextSize = 12
-local settingsStatus = label("Settings: loading", 38)
-settingsStatus.TextSize = 12
-local profileName = Instance.new("TextBox")
-profileName.Size = UDim2.new(1, -28, 0, 34)
-profileName.BackgroundColor3 = Color3.fromRGB(47, 57, 78)
-profileName.TextColor3 = Color3.new(1, 1, 1)
-profileName.Font, profileName.TextSize = Enum.Font.Gotham, 14
-profileName.PlaceholderText, profileName.Text = "Profile name", ""
-profileName.ClearTextOnFocus = false
-profileName.Parent = panel
-local profileDropdown = button("Profile: Default ▾")
-local profileOptions = Instance.new("Frame")
-profileOptions.Size = UDim2.new(1, -28, 0, 0)
-profileOptions.BackgroundTransparency = 1
-profileOptions.Visible = false
-profileOptions.Parent = panel
-local profileLayout = Instance.new("UIListLayout")
-profileLayout.Parent = profileOptions
-local profileSave = button("Save named profile")
-local profileLoad = button("Load selected profile")
-local teleportButton = button("")
-local teleportStatus = label("Teleport autoload: off", 38)
-teleportStatus.TextSize = 12
-local unloadButton = button("Unload")
+local ui = createMenu(player)
+local gui, panel, modal = ui.gui, ui.panel, ui.modal
+local selectButton, enabledButton, status = ui.selectButton, ui.enabledButton, ui.status
+local flipButton, recoverButton, pathButton, boostButton = ui.flipButton, ui.recoverButton, ui.pathButton, ui.boostButton
+local recordButton, applyButton = ui.recordButton, ui.applyButton
+local teamButton, experimentalButton, sketchMechanicsButton = ui.teamButton, ui.experimentalButton, ui.sketchMechanicsButton
+local passButton, kickoffButton, challengeButton = ui.passButton, ui.kickoffButton, ui.challengeButton
+local demolitionButton, avoidanceButton, fakeButton = ui.demolitionButton, ui.avoidanceButton, ui.fakeButton
+local practiceStatus, settingsStatus = ui.practiceStatus, ui.settingsStatus
+local profileName, profileDropdown, profileOptions = ui.profileName, ui.profileDropdown, ui.profileOptions
+local profileSave, profileLoad = ui.profileSave, ui.profileLoad
+local teleportButton, teleportStatus, unloadButton = ui.teleportButton, ui.teleportStatus, ui.unloadButton
 
 local selected = 1
 local enabled = false
 local active = true
+local manualOverride, manualDelay = false, 1
+local manualUntil, manualOwner, manualCar, manualTick = nil, nil, nil, nil
+local menuVisible = false
+local autoSkipGoalReplay = false
 local lastMatchAt = -math.huge
+local lastMatchPhase
 local autoFlip, autoRecover, showPath, showBoost = false, false, false, false
 local teamAssist = false
 local passAssist, passTarget = false, nil
@@ -160,77 +383,12 @@ local fields = { "throttle", "steer", "pitch", "yaw", "roll", "jump", "boost", "
 local sketch
 local recording, recordFile, recordLast, recordStart = false, nil, 0, 0
 local recordPrevious, recordCooldown
-local practice, applyLearning, episode = false, false, nil
+local applyLearning = false
 local sketchMechanics = true
-local practiceSource
-local mechanics = {"Wall air dribble", "Flip reset", "Musty", "Double tap"}
-local mechanic = 1
 local leads = { 0.15, 0.10, 0.20 }
 local scores = { {n = 0, hits = 0}, {n = 0, hits = 0}, {n = 0, hits = 0} }
 local modelFile = "turbo-sketch-doubletap-v1.json"
 local modelStatus = "memory only"
-local demoFile = "turbo-sketch-wall-demo-v1.json"
-local demo = {n = 0, gap = 0}
-local demoAttempt, demoPreviousJump, demoLastTick = nil, false, nil
-local practiceSummary
-do
-    if type(readfile) == "function" then
-        local ok, data = pcall(function() return httpService:JSONDecode(readfile(demoFile)) end)
-        if ok and type(data) == "table" and data.version == 1 and type(data.n) == "number"
-            and data.n == math.floor(data.n) and data.n >= 0 and data.n <= 10000
-            and type(data.gap) == "number" and data.gap == data.gap and math.abs(data.gap) <= 250 then
-            demo = {n = data.n, gap = data.gap}
-        end
-    end
-end
-
-local function learnWallDemo(state, controls)
-    local tick = state.tick
-    local car = state.me and state.me.car
-    local ball = state.ball and state.ball.body
-    if enabled or autoFlip or autoRecover or not recording or not practice or mechanic ~= 1
-        or type(tick) ~= "number" or not car or not car.body or not car.body.pos
-        or not car.body.up or not ball or not ball.pos or not ball.vel then
-        demoAttempt, demoPreviousJump, demoLastTick = nil, false, nil
-        return
-    end
-    if demoLastTick and (tick < demoLastTick or tick - demoLastTick > 30) then
-        demoAttempt, demoPreviousJump = nil, false
-    end
-    demoLastTick = tick
-    local body = car.body
-    local delta = ball.pos - body.pos
-    local distance = vector.magnitude(delta)
-    local jump = controls.jump == true
-    if jump and not demoPreviousJump and car.isOnGround and body.pos.z > 180
-        and math.abs(ball.pos.x) > 3500 and body.up.x * (ball.pos.x > 0 and -1 or 1) > 0.5
-        and distance < 650 then
-        local gap = ball.pos.z + ball.vel.z * 0.12 - body.pos.z
-        if gap >= -250 and gap <= 250 then
-            demoAttempt = {tick = tick, gap = gap, velocity = ball.vel}
-        end
-    end
-    demoPreviousJump = jump
-    if demoAttempt then
-        local age = tick - demoAttempt.tick
-        if age > 240 or age < 0 or car.isDemoed then
-            demoAttempt = nil
-        elseif age > 0 and distance < 220 and vector.magnitude(ball.vel - demoAttempt.velocity) > 150 then
-            if demo.n < 10000 then
-                demo.gap = (demo.gap * demo.n + demoAttempt.gap) / (demo.n + 1)
-                demo.n = demo.n + 1
-                if type(writefile) == "function" then
-                    pcall(function() writefile(demoFile, httpService:JSONEncode({version = 1, n = demo.n, gap = demo.gap})) end)
-                end
-                practiceSummary()
-            end
-            demoAttempt = nil
-        else
-            demoAttempt.velocity = ball.vel
-        end
-    end
-end
-
 local function loadPractice()
     if type(readfile) ~= "function" then return end
     local ok, data = pcall(function() return httpService:JSONDecode(readfile(modelFile)) end)
@@ -247,14 +405,6 @@ local function loadPractice()
 end
 loadPractice()
 
-local function savePractice()
-    if type(writefile) ~= "function" then modelStatus = "memory only" return end
-    local ok = pcall(function()
-        writefile(modelFile, httpService:JSONEncode({version = 1, scores = scores}))
-    end)
-    modelStatus = ok and "saved" or "save failed"
-end
-
 local function bestLead()
     local base = scores[1]
     if base.n < 10 then return 1 end
@@ -267,23 +417,11 @@ local function bestLead()
     return best
 end
 
-practiceSummary = function()
+local function practiceSummary()
     local parts = {}
     for i, s in ipairs(scores) do parts[i] = s.hits .. "/" .. s.n end
     practiceStatus.Text = "Approx hits (0.15/0.10/0.20): " .. table.concat(parts, "  ")
-        .. "\n" .. modelStatus .. " · wall demos " .. demo.n .. " · match lead " .. tostring(leads[bestLead()])
-end
-
-local function finishEpisode(hit)
-    if not episode then return end
-    local s = scores[episode.choice]
-    if s.n < 1000000 then
-        s.n = s.n + 1
-        if hit then s.hits = s.hits + 1 end
-        savePractice()
-    end
-    episode = nil
-    practiceSummary()
+        .. "\n" .. modelStatus .. " · match lead " .. tostring(leads[bestLead()])
 end
 
 local function timestamp()
@@ -332,7 +470,6 @@ local function recordState(state, controls, source)
             opponent_play = opponentPlay and opponentPlay.kind or nil,
             demo_target = opponentPlay and opponentPlay.kind == "demo" and opponentPlay.target.index or nil,
             demo_avoidance = avoidanceDecision,
-            mechanic = practice and practiceSource == "training" and mechanics[mechanic] or nil,
             car = { pos = vec(b.pos), vel = vec(b.vel), angVel = vec(b.angVel),
                 fwd = vec(b.fwd), right = vec(b.right), up = vec(b.up), boost = car.boost,
                 isOnGround = car.isOnGround, isFlipping = car.isFlipping,
@@ -381,9 +518,7 @@ local refresh, nextoBot, sketchBot
 local budget = 0
 local steeringFilter
 local tuningSpec = {
-    steeringSeconds = {default = 0.12, min = 0.02, max = 0.5},
-    wallWaitTicks = {default = 18, min = 0, max = 120},
-    wallMaxGap = {default = 200, min = -100, max = 300},
+    steeringSeconds = {default = 0.12, min = 0, max = 0.5},
     aerialBoostReserve = {default = 20, min = 0, max = 80},
     aerialClosingLimit = {default = 1000, min = 350, max = 2000},
 }
@@ -399,19 +534,28 @@ function liveTuning.get()
         limits[name] = {min = spec.min, max = spec.max, default = spec.default}
     end
     return {values = values, limits = limits, enabled = enabled, bot = bots[selected].name,
-        practice = practice, source = practiceSource, mechanic = mechanics[mechanic],
+        source = live and "match",
         phase = sketch and sketch.phase, tick = live and live.tick}
 end
+local function updateSteeringSlider()
+    local seconds = tuning.steeringSeconds
+    ui.steeringSmoothing.Text = seconds == 0 and "Steering smoothing: Off"
+        or ("Steering smoothing: %.2f s  [click / drag]"):format(seconds)
+    ui.steeringFill.Size = UDim2.new(seconds / tuningSpec.steeringSeconds.max, 0, 0, 4)
+end
+
 function liveTuning.set(name, value)
     if not active then return false, "Script unloaded" end
     local spec = tuningSpec[name]
     if not spec then return false, "Unknown setting" end
-    if type(value) ~= "number" or value ~= value or value < spec.min or value > spec.max
-        or (name == "wallWaitTicks" and value ~= math.floor(value)) then
+    if type(value) ~= "number" or value ~= value or value < spec.min or value > spec.max then
         return false, "Value outside allowed range"
     end
     tuning[name] = value
-    if name == "steeringSeconds" then steeringFilter = nil end
+    if name == "steeringSeconds" then
+        steeringFilter = nil
+        updateSteeringSlider()
+    end
     if saveSettings then saveSettings() end
     return true
 end
@@ -419,12 +563,12 @@ function liveTuning.reset()
     if not active then return false, "Script unloaded" end
     for name, spec in pairs(tuningSpec) do tuning[name] = spec.default end
     steeringFilter = nil
+    updateSteeringSlider()
     if saveSettings then saveSettings() end
     return true
 end
 env.TurboBotsLive = liveTuning
 local function resetNexto()
-    episode = nil
     kickoffState = nil
     opponentPlay = nil
     avoidanceDecision = nil
@@ -558,7 +702,7 @@ local function nextoStep(state, controls)
         end
         if nx.kick >= 0 then
             if nx.kickTick then nx.kick = tick - nx.kickTick end
-            if NX.KICKOFF[nx.kick + 1] then a = NX.KICKOFF[nx.kick + 1] nx.action = a end
+            if NX.KICKOFF[nx.kick + 1] then a = NX.KICKOFF[nx.kick + 1] end
         end
     else
         nx.kick, nx.kickTick, nx.kickArmed = -1, nil, false
@@ -574,13 +718,12 @@ local function sketchStep(state, controls)
     local car, ball = state.me.car, state.ball.body
     local body, tick = car.body, state.tick
     if not body.pos or not body.vel or not body.fwd or not body.right or not body.up
-        or not body.angVel or not ball.pos or not ball.vel then episode = nil sketch = {} return end
+        or not body.angVel or not ball.pos or not ball.vel then sketch = {} return end
 
     local delta = ball.pos - body.pos
     local distance = vector.magnitude(delta)
-    local training = practice and practiceSource == "training"
-    if car.isDemoed then episode = nil sketch = {} return end
-    if teamAssist and practiceSource == "match" and car.isOnGround and body.up.z > 0.9
+    if car.isDemoed then sketch = {} return end
+    if teamAssist and car.isOnGround and body.up.z > 0.9
         and not car.isFlipping and not controls.jump and not controls.handbrake
         and nx.kickTick == nil and (state.me.team == 0 or state.me.team == 1)
         and not (ball.pos.x == 0 and ball.pos.y == 0 and vector.magnitude(ball.vel) == 0)
@@ -591,143 +734,41 @@ local function sketchStep(state, controls)
                 local other = teammate.car
                 if teammate ~= state.me and teammate.team == state.me.team and other
                     and not other.isDemoed and other.body and other.body.pos then
+                    local otherBody = other.body
+                    if otherBody.vel and math.abs(otherBody.pos.z - body.pos.z) < 150 then
+                        local relative = vector.create(otherBody.pos.x - body.pos.x, otherBody.pos.y - body.pos.y, 0)
+                        local velocity = vector.create(otherBody.vel.x - body.vel.x, otherBody.vel.y - body.vel.y, 0)
+                        local speed2 = vector.dot(velocity, velocity)
+                        local closing = vector.dot(relative, velocity)
+                        if speed2 > 1 and closing < 0 and vector.dot(relative, body.fwd) > 0 then
+                            local t = -closing / speed2
+                            if t < 0.6 and vector.magnitude(relative) < 700
+                                and vector.magnitude(relative + velocity * t) < 250 then
+                                controls.throttle, controls.boost = -1, false
+                                break
+                            end
+                        end
+                    end
                     local offset = ball.pos - other.body.pos
                     local theirs = vector.magnitude(vector.create(offset.x, offset.y, 0))
                     if theirs < 800 and mine - theirs > 1000 then
                         controls.boost = false
                         if controls.throttle > 0 then controls.throttle = 0 end
-                        break
                     end
                 end
             end
         end
     end
-    if not sketchMechanics then episode = nil sketch = {} return end
-    if training then
-        controls.throttle, controls.steer, controls.pitch, controls.yaw, controls.roll = 0, 0, 0, 0, 0
-        controls.jump, controls.boost, controls.handbrake = false, false, false
-    end
-    local sideBall = math.abs(ball.pos.x) > 3500 and math.abs(ball.pos.y) < 4500
-        and ball.pos.z > 130 and ball.pos.z < 1600
-    if sketch.phase == "wall" and (not training or not sideBall or tick < sketch.start
-        or tick - sketch.start > 360 or distance > 2200) then
-        sketch = {cooldown = tick + 120}
-    end
-    if training and car.isOnGround and not sketch.phase and tick >= (sketch.cooldown or 0)
-        and sideBall and distance < 1800 then
-        sketch.phase, sketch.start = "wall", tick
-    end
-    if sketch.phase == "wallJump" then
-        local elapsed = tick - sketch.start
-        if not training or elapsed < 0 or elapsed > 24 then
-            sketch = {cooldown = tick + 120}
-            controls.jump, controls.boost = false, false
-            return
-        elseif car.isOnGround then
-            controls.jump = elapsed < 12
-            controls.boost = false
-            controls.pitch, controls.yaw, controls.roll = 0, 0, 0
-            return
-        else
-            sketch.phase, sketch.start = "aerial", tick
-        end
-    end
-    if sketch.phase == "wall" then
-        if car.isOnGround then
-            episode = nil
-            local target = ball.pos + ball.vel * 0.12 - body.pos
-            local forward = vector.dot(target, body.fwd)
-            local angle = math.atan2(vector.dot(target, body.right), forward)
-            local wallFacing = body.up.x * (ball.pos.x > 0 and -1 or 1)
-            if body.pos.z > 180 and wallFacing > 0.5 then
-                sketch.wallContactTick = sketch.wallContactTick or tick
-            else
-                sketch.wallContactTick = nil
-            end
-            local projected = ball.pos + ball.vel * 0.25 - (body.pos + body.vel * 0.25)
-            local projectedHeightGap = projected.z
-            local maxGap = mechanic == 1 and demo.n >= 5 and math.clamp(demo.gap, -100, tuning.wallMaxGap) or tuning.wallMaxGap
-            if sketch.wallContactTick and tick - sketch.wallContactTick >= tuning.wallWaitTicks
-                and projectedHeightGap <= maxGap and projectedHeightGap >= -250 and distance < 650
-                and vector.magnitude(projected) < 550 and vector.dot(projected, body.fwd) > 0
-                and math.abs(math.atan2(vector.dot(projected, body.right), vector.dot(projected, body.fwd))) < 0.45
-                and forward > 0 and math.abs(angle) < 0.7 and (car.boost or 0) > 20 then
-                sketch.phase, sketch.start = "wallJump", tick
-                controls.jump, controls.boost, controls.handbrake = true, false, false
-                controls.pitch, controls.yaw, controls.roll = 0, 0, 0
-                return
-            end
-            controls.throttle = 1
-            controls.steer = math.clamp(angle * 2, -1, 1)
-            controls.pitch, controls.yaw, controls.roll = 0, 0, 0
-            controls.jump, controls.handbrake = false, false
-            local closing = distance > 1 and vector.dot(body.vel - ball.vel, delta) / distance or 0
-            controls.boost = math.abs(angle) < 0.3 and distance > 700
-                and closing < 900 and (car.boost or 0) > 30
-            return
-        end
-        sketch.phase, sketch.start = "aerial", tick
-    end
+    if not sketchMechanics then sketch = {} return end
     if car.isOnGround then
-        episode = nil
-        if sketch.phase == "takeoff" then
-            local elapsed = tick - sketch.start
-            if not training or elapsed < 0 or elapsed > 24 then
-                sketch = {cooldown = tick + 120}
-            else
-                controls.jump = elapsed >= 2 and elapsed < 12
-                controls.pitch, controls.yaw, controls.roll = 0, 0, 0
-                controls.boost = false
-            end
-            return
-        end
         if sketch.phase then sketch = {cooldown = tick + 120} end
-        local horizontal = vector.create(delta.x, delta.y, 0)
-        local horizontalDistance = vector.magnitude(horizontal)
-        local facing = horizontalDistance > 1 and vector.dot(horizontal, body.fwd) / horizontalDistance or 0
-        if training and tick >= (sketch.cooldown or 0) and body.up.z > 0.7
-            and delta.z > 180 and delta.z < 1100 and horizontalDistance > 150
-            and horizontalDistance < 900 and facing > 0.8 and (car.boost or 0) > 20 then
-            sketch.phase, sketch.start = "takeoff", tick
-            controls.jump, controls.boost = false, false
-            controls.pitch, controls.yaw, controls.roll = 0, 0, 0
-        end
-        if training and sketch.phase ~= "takeoff" then
-            local angle = math.atan2(vector.dot(horizontal, body.right), vector.dot(horizontal, body.fwd))
-            controls.steer = math.clamp(angle * 2, -1, 1)
-            controls.throttle = horizontalDistance > 250 and 1 or 0
-        end
         return
-    end
-    if sketch.phase == "takeoff" then
-        if not training or tick < sketch.start or tick - sketch.start > 24 then
-            sketch = {cooldown = tick + 120}
-        else
-            sketch.phase, sketch.start = "aerial", tick
-        end
-    end
-    if episode then
-        if practiceSource ~= "training" or not practice or episode.owner ~= state.owner
-            or tick <= episode.lastTick or tick - episode.lastTick > 12 then
-            episode = nil
-        else
-            local elapsed = tick - episode.start
-            local impulse = vector.magnitude(ball.vel - episode.ballVel)
-            if elapsed >= 5 and distance < 230 and impulse > 180 then
-                finishEpisode(true)
-            elseif elapsed >= 72 then
-                finishEpisode(false)
-            else
-                episode.lastTick, episode.ballVel = tick, ball.vel
-            end
-        end
     end
     local knownDodge = type(car.hasFlipped) == "boolean" and type(car.hasDoubleJumped) == "boolean"
     local consumed = car.hasFlipped or car.hasDoubleJumped
     local reset = sketch.consumed and not consumed and sketch.nearBall
     sketch.consumed, sketch.nearBall = consumed, distance < 220
     if car.isFlipping or (body.pos.z < 200 and sketch.phase ~= "aerial") or distance > 1200 then
-        episode = nil
         sketch.phase, sketch.ballVy, sketch.boosting = nil, nil, false
         return
     end
@@ -736,29 +777,20 @@ local function sketchStep(state, controls)
     if sketch.phase and (tick < sketch.start or tick - sketch.start > phaseLimit) then
         sketch.phase, sketch.cooldown = nil, tick + 120
     end
-    if (not training or mechanic == 3) and knownDodge and reset and distance < 250 and body.up.z < -0.5 then
+    if knownDodge and reset and distance < 250 and body.up.z < -0.5 then
         sketch.phase, sketch.start = "musty", tick
-    elseif (not training or mechanic == 4) and (not sketch.phase or sketch.phase == "aerial") and tick >= (sketch.cooldown or 0) and math.abs(ball.pos.y) > 4800 and ball.pos.z > 350
+    elseif (not sketch.phase or sketch.phase == "aerial") and tick >= (sketch.cooldown or 0) and math.abs(ball.pos.y) > 4800 and ball.pos.z > 350
         and sketch.ballVy and sketch.ballVy * ball.vel.y < 0 and distance < 800 then
         sketch.phase, sketch.start = "doubleTap", tick
         sketch.lead = 0.15
-        if practiceSource == "training" and practice then
-            local choice = 1
-            for i = 2, #leads do if scores[i].n < scores[choice].n then choice = i end end
-            sketch.lead = leads[choice]
-            episode = {choice = choice, owner = state.owner, start = tick, lastTick = tick, ballVel = ball.vel}
-        elseif practiceSource == "match" and applyLearning then
+        if applyLearning then
             sketch.lead = leads[bestLead()]
         end
-    elseif (not training or mechanic == 2 or mechanic == 3) and (not sketch.phase or sketch.phase == "aerial") and tick >= (sketch.cooldown or 0) and knownDodge and consumed and distance < 400 and delta.z > 80
+    elseif (not sketch.phase or sketch.phase == "aerial") and tick >= (sketch.cooldown or 0) and knownDodge and consumed and distance < 400 and delta.z > 80
         and ball.pos.z > 350 then
         sketch.phase, sketch.start = "reset", tick
     end
     sketch.ballVy = ball.vel.y
-
-    if training and not sketch.phase and not car.isFlipping and distance <= 1200 then
-        sketch.phase, sketch.start = "aerial", tick
-    end
 
     if sketch.phase ~= "reset" and sketch.phase ~= "doubleTap" and sketch.phase ~= "aerial" then
         sketch.boosting = false
@@ -800,14 +832,30 @@ table.insert(bots, nextoBot)
 local settingsFile = "turbo-bots-settings-v1.json"
 local settingsReady = false
 local missingBot
+local botKey, menuKey = "RightAlt", "LeftAlt"
+local capturingKey
+local function validShortcut(name)
+    if type(name) ~= "string" or name == "F6" or name == "Escape" then return false end
+    local allowed = name:match("^[A-Z]$") or name:match("^F%d+$")
+        or name:match("^Keypad%d$") or name == "Zero" or name == "One" or name == "Two"
+        or name == "Three" or name == "Four" or name == "Five" or name == "Six"
+        or name == "Seven" or name == "Eight" or name == "Nine"
+        or name == "LeftAlt" or name == "RightAlt" or name == "LeftControl" or name == "RightControl"
+        or name == "LeftShift" or name == "RightShift" or name == "Space" or name == "Tab"
+        or name == "Up" or name == "Down" or name == "Left" or name == "Right"
+    if not allowed then return false end
+    local ok, key = pcall(function() return Enum.KeyCode[name] end)
+    return ok and key ~= nil and key ~= Enum.KeyCode.Unknown
+end
 local function settingsSnapshot()
     return {version = 1, bot = missingBot or bots[selected].name, enabled = enabled,
         autoFlip = autoFlip, autoRecover = autoRecover, showPath = showPath, showBoost = showBoost,
         teamAssist = teamAssist, passAssist = passAssist, kickoffRoute = kickoffRoute,
         challengeAssist = challengeAssist, demolitionAssist = demolitionAssist,
         avoidanceAssist = avoidanceAssist, fakeAssist = fakeAssist,
-        applyLearning = applyLearning, sketchMechanics = sketchMechanics, mechanic = mechanics[mechanic], tuning = tuning,
-        teleportAutoload = teleportAutoload}
+        applyLearning = applyLearning, sketchMechanics = sketchMechanics, tuning = tuning,
+        teleportAutoload = teleportAutoload, botKey = botKey, menuKey = menuKey,
+        manualOverride = manualOverride, manualDelay = manualDelay, autoSkipGoalReplay = autoSkipGoalReplay}
 end
 saveSettings = function()
     if not settingsReady then return end
@@ -829,13 +877,22 @@ local function loadSettings(data)
         settingsStatus.Text = "Settings: missing or invalid file; defaults used"
         return
     end
-    selected, missingBot, mechanic = 1, nil, 1
+    selected, missingBot = 1, nil
+    botKey, menuKey = "RightAlt", "LeftAlt"
+    if validShortcut(data.botKey) and validShortcut(data.menuKey) and data.botKey ~= data.menuKey then
+        botKey, menuKey = data.botKey, data.menuKey
+    end
     for name, spec in pairs(tuningSpec) do tuning[name] = spec.default end
     local function boolean(name, default)
         if type(data[name]) == "boolean" then return data[name] end
         return default
     end
     autoFlip, autoRecover = boolean("autoFlip", false), boolean("autoRecover", false)
+    manualOverride = boolean("manualOverride", false)
+    autoSkipGoalReplay = boolean("autoSkipGoalReplay", false)
+    manualDelay = type(data.manualDelay) == "number" and data.manualDelay == data.manualDelay
+        and data.manualDelay >= 0 and data.manualDelay <= 5 and data.manualDelay or 1
+    manualUntil, manualOwner, manualCar, manualTick = nil, nil, nil, nil
     showPath, showBoost = boolean("showPath", false), boolean("showBoost", false)
     if not Drawing then showPath, showBoost = false, false end
     teamAssist, passAssist = boolean("teamAssist", false), boolean("passAssist", false)
@@ -844,14 +901,10 @@ local function loadSettings(data)
     avoidanceAssist, fakeAssist = boolean("avoidanceAssist", false), boolean("fakeAssist", false)
     applyLearning = boolean("applyLearning", false)
     sketchMechanics = boolean("sketchMechanics", true)
-    if type(data.mechanic) == "string" then
-        for i, name in ipairs(mechanics) do if name == data.mechanic then mechanic = i break end end
-    end
     if type(data.tuning) == "table" then
         for name, spec in pairs(tuningSpec) do
             local value = data.tuning[name]
-            if type(value) == "number" and value == value and value >= spec.min and value <= spec.max
-                and (name ~= "wallWaitTicks" or value == math.floor(value)) then tuning[name] = value end
+            if type(value) == "number" and value == value and value >= spec.min and value <= spec.max then tuning[name] = value end
         end
     end
     if type(data.bot) == "string" and #data.bot > 0 and #data.bot <= 200 then
@@ -871,15 +924,21 @@ end
 loadSettings()
 
 refresh = function()
+    updateSteeringSlider()
+    ui.replaySkipButton.Text = "Auto-skip goal replay: " .. (autoSkipGoalReplay and "On" or "Off")
     selectButton.Text = "Select bot: " .. bots[selected].name
-    enabledButton.Text = enabled and "BOT ENABLED  ·  RIGHT ALT" or "BOT DISABLED  ·  RIGHT ALT"
-    enabledButton.BackgroundColor3 = enabled and Color3.fromRGB(35, 122, 102) or Color3.fromRGB(54, 68, 99)
+    enabledButton.Text = (enabled and "Pause bot" or "Enable bot") .. "  ·  " .. botKey
+    ui.manualButton.Text = "Manual override: " .. (manualOverride and "On" or "Off")
+    ui.manualDelay.Text = ("Resume delay: %.1f s  [click / drag]"):format(manualDelay)
+    ui.manualFill.Size = UDim2.new(manualDelay / 5, 0, 0, 4)
+    ui.hints.Text = botKey .. ": toggle bot  •  " .. menuKey .. ": show or hide menu"
+    ui.botKeyButton.Text = "Bot toggle: " .. botKey
+    ui.menuKeyButton.Text = "Menu toggle: " .. menuKey
+    ui.setEnabledStyle(enabled)
     flipButton.Text = "Auto flip: " .. (autoFlip and "On" or "Off")
     recoverButton.Text = "Auto recover: " .. (autoRecover and "On" or "Off")
     pathButton.Text = "Ball path: " .. (showPath and "On" or "Off")
     boostButton.Text = "Boost display: " .. (showBoost and "On" or "Off")
-    practiceButton.Text = "Mechs practice: " .. (practice and "On" or "Off")
-    mechanicButton.Text = "Train: " .. mechanics[mechanic]
     applyButton.Text = "Learned lead (experimental): " .. (applyLearning and "On" or "Off")
     teamButton.Text = "Team spacing (experimental): " .. (teamAssist and "On" or "Off")
     local allExperimental = teamAssist and passAssist and kickoffRoute and challengeAssist
@@ -902,7 +961,7 @@ local function passStep(state, controls)
     local me, ball = state.me, state.ball and state.ball.body
     local car = me and me.car
     local body = car and car.body
-    if not passAssist or bots[selected] ~= sketchBot or practiceSource ~= "match" or practice
+    if not passAssist or bots[selected] ~= sketchBot
         or teamAssist or challengeAssist or demolitionAssist or fakeAssist or kickoffState
         or nx.kickTick ~= nil or not me or (me.team ~= 0 and me.team ~= 1)
         or not body or not body.pos or not body.vel or not body.fwd or not body.right or not body.up
@@ -984,7 +1043,7 @@ local function avoidanceStep(state, controls)
     local me, ball = state.me, state.ball and state.ball.body
     local car = me and me.car
     local body = car and car.body
-    if not avoidanceAssist or bots[selected] ~= sketchBot or practiceSource ~= "match" or practice
+    if not avoidanceAssist or bots[selected] ~= sketchBot
         or kickoffState or nx.kickTick ~= nil or not me or (me.team ~= 0 and me.team ~= 1)
         or not body or not body.pos or not body.vel or not body.fwd or not body.right or not body.up
         or not ball or not ball.pos or not ball.vel or car.isDemoed or not car.isOnGround
@@ -1028,7 +1087,7 @@ local function opponentStep(state, controls)
     local car = me and me.car
     local body = car and car.body
     local ball = state.ball and state.ball.body
-    if bots[selected] ~= sketchBot or practiceSource ~= "match" or practice
+    if bots[selected] ~= sketchBot
         or not (challengeAssist or demolitionAssist or fakeAssist)
         or type(tick) ~= "number" or not me or (me.team ~= 0 and me.team ~= 1)
         or not body or not body.pos or not body.vel or not body.fwd or not body.right or not body.up
@@ -1139,6 +1198,54 @@ local function opponentStep(state, controls)
     end
 end
 
+local function smoothSteering(state, controls)
+    local seconds = tuning.steeringSeconds
+    local car = state.me and state.me.car
+    local tick = state.tick
+    if seconds == 0 or not car or car.isDemoed or type(tick) ~= "number" then
+        steeringFilter = nil
+        return
+    end
+
+    if not steeringFilter or steeringFilter.owner ~= state.owner or steeringFilter.car ~= car
+        or tick < steeringFilter.tick or tick - steeringFilter.tick > 30 then
+        steeringFilter = {owner = state.owner, car = car, tick = tick - 1}
+    end
+    local dt = (tick - steeringFilter.tick) / 120
+    local alpha = 1 - math.exp(-dt / seconds)
+    local reversalTicks = math.ceil(seconds * 36)
+    steeringFilter.tick = tick
+
+    for _, key in ipairs({"steer", "yaw"}) do
+        local target = controls[key]
+        if type(target) ~= "number" or (key == "yaw" and car.isFlipping) then
+            steeringFilter[key] = nil
+        else
+            local axis = steeringFilter[key]
+            if not axis then
+                axis = {value = 0, direction = 0}
+                steeringFilter[key] = axis
+            end
+
+            axis.value = axis.value + alpha * (target - axis.value)
+            local output = math.abs(axis.value) < 0.04 and 0 or axis.value
+            local direction = math.sign(output)
+            if direction == 0 or direction == axis.direction or axis.direction == 0 then
+                axis.reversalTick = nil
+                if direction ~= 0 then axis.direction = direction end
+            else
+                axis.reversalTick = axis.reversalTick or tick
+                if tick - axis.reversalTick < reversalTicks then
+                    output = 0
+                else
+                    axis.direction, axis.reversalTick = direction, nil
+                end
+            end
+            controls[key] = output
+        end
+    end
+end
+
 local function runBot(state, controls)
     if not active or not enabled or not controls then return false end
     passTarget = nil
@@ -1161,7 +1268,7 @@ local function runBot(state, controls)
     local kickoffPause = ball and ball.pos and ball.vel and ball.pos.x == 0 and ball.pos.y == 0
         and vector.magnitude(ball.vel) == 0
     if not kickoffPause then kickoffState = nil end
-    if kickoffRoute and bots[selected] == sketchBot and practiceSource == "match" and not practice
+    if kickoffRoute and bots[selected] == sketchBot
         and not kickoffState and type(nx.kickTick) == "number" and tick - nx.kickTick <= 2
         and tick >= nx.kickTick and kickoffPause and body and body.pos and body.vel
         and body.fwd and body.right and body.up and car.isOnGround and not car.isDemoed
@@ -1186,7 +1293,7 @@ local function runBot(state, controls)
     end
     if kickoffState and kickoffState.phase ~= "fallback" then
         local elapsed = type(tick) == "number" and tick - kickoffState.start or -1
-        if not kickoffRoute or bots[selected] ~= sketchBot or practiceSource ~= "match" or practice or not kickoffPause
+        if not kickoffRoute or bots[selected] ~= sketchBot or not kickoffPause
             or not car or car.isDemoed or not body or not body.up or body.up.z < 0.5
             or elapsed < 0 or elapsed > 65 then
             kickoffState.phase = "fallback"
@@ -1232,7 +1339,7 @@ local function runBot(state, controls)
     if avoiding then
         opponentPlay, passTarget = nil, nil
     elseif not kickoffState then
-        if bots[selected] == sketchBot and practiceSource == "match" and not practice
+        if bots[selected] == sketchBot
             and (challengeAssist or demolitionAssist or fakeAssist) and nextoBaseline then
             for _, key in ipairs(fields) do copy[key] = nextoBaseline[key] end
         end
@@ -1255,32 +1362,12 @@ local function runBot(state, controls)
             for _, key in ipairs(fields) do copy[key] = baseline[key] end
         end
     end
-    if avoiding or passTarget ~= nil or opponentPlay and opponentPlay.kind then
-        steeringFilter = nil
-    elseif sketchMechanics and bots[selected] == sketchBot and body and body.up and body.vel and body.fwd
-        and car.isOnGround and not car.isFlipping and not car.isDemoed
-        and body.up.z > 0.9 and not copy.jump and not copy.handbrake
-        and nx.kickTick ~= nil and nx.kickTick ~= false then
-        steeringFilter = nil
-    elseif sketchMechanics and bots[selected] == sketchBot and body and body.up and body.vel and body.fwd
-        and car.isOnGround and not car.isFlipping and not car.isDemoed
-        and body.up.z > 0.9 and not copy.jump and not copy.handbrake
-        and type(tick) == "number" and type(copy.steer) == "number"
-        and vector.dot(body.vel, body.fwd) >= 0 then
-        if not steeringFilter or steeringFilter.owner ~= state.owner or tick < steeringFilter.tick
-            or tick - steeringFilter.tick > 30 then
-            steeringFilter = {owner = state.owner, tick = tick, value = copy.steer}
-        else
-            local dt = (tick - steeringFilter.tick) / 120
-            local alpha = 1 - math.exp(-dt / tuning.steeringSeconds)
-            steeringFilter.value = steeringFilter.value + alpha * (copy.steer - steeringFilter.value)
-            steeringFilter.tick = tick
-            copy.steer = steeringFilter.value
-        end
-    else
-        steeringFilter = nil
-    end
     for _, key in ipairs(fields) do controls[key] = copy[key] end
+    if kickoffPause then
+        steeringFilter = nil
+    else
+        smoothSteering(state, controls)
+    end
     return true
 end
 
@@ -1293,14 +1380,6 @@ local function matchState(prediction)
     return {
         cars = cars, ball = match.ball, pads = match.pads and match.pads.pads or {},
         tick = match.tick, me = prediction.localIndex and match.cars[prediction.localIndex], owner = match,
-    }
-end
-
-local function worldState(world)
-    local me = { car = world.car, team = 0, index = 1 }
-    return {
-        cars = { me }, ball = world.ball, pads = world.pads and world.pads.pads or {},
-        tick = world.tick, me = me, owner = world,
     }
 end
 
@@ -1347,17 +1426,51 @@ local function assist(state, controls)
     return false
 end
 
+local function manualInput(controls)
+    if capturingKey or input:GetFocusedTextBox() or game:GetService("GuiService").MenuIsOpen then
+        return false
+    end
+    for _, key in ipairs(fields) do
+        local value = controls[key]
+        if value == true or (type(value) == "number" and math.abs(value) > 0.08) then
+            return true
+        end
+    end
+    return false
+end
+
 local function drive(state, controls)
+    if not controls then return false end
+    local car = state.me and state.me.car
+    if manualOwner ~= state.owner or manualCar ~= car or manualTick and state.tick and state.tick < manualTick then
+        manualUntil = nil
+    end
+    manualOwner, manualCar, manualTick = state.owner, car, state.tick
+    if manualOverride then
+        local now = os.clock()
+        if manualInput(controls) then
+            if not manualUntil then
+                resetNexto()
+                dodge = nil
+            end
+            manualUntil = now + manualDelay
+            return false
+        elseif manualUntil and now < manualUntil then
+            return false
+        end
+    end
+    manualUntil = nil
     if enabled then
         dodge = nil
-        return runBot(state, controls)
+        if runBot(state, controls) then return true end
+        steeringFilter = nil
+        return false
     end
     return assist(state, controls)
 end
 
 local originalPredictionStep = Prediction.step
-local originalWorldStep = World.step
-local predictionHook, worldHook
+local predictionHook
 
 local function fail(err)
     enabled = false
@@ -1370,23 +1483,24 @@ end
 predictionHook = function(self, controls, ...)
     if active then
         lastMatchAt = os.clock()
-        episode = nil
-        demoAttempt, demoPreviousJump, demoLastTick = nil, false, nil
-        practiceSource = "match"
-        if practice then
-            practice = false
-            resetNexto()
-            refresh()
-            status.Text = "Practice disarmed: match detected"
-        end
+        lastMatchPhase = self.match and self.match.phase
         if controls then
             local ok, err = pcall(function()
                 live = matchState(self)
-                if self.match.phase ~= "play" then dodge = nil resetNexto() end
-                if self.match.phase == "play" and drive(live, controls) then
-                    Protocol.quantize(controls)
+                if self.match.phase ~= "play" then
+                    manualUntil, manualOwner, manualCar, manualTick = nil, nil, nil, nil
+                    dodge = nil
+                    resetNexto()
                 end
-                if self.match.phase == "play" then recordState(live, controls, "match") end
+                if self.match.phase == "play" then
+                    -- Keep the incoming controls clean if the game reuses its input table.
+                    local applied = manualOverride and table.clone(controls) or controls
+                    if drive(live, applied) then
+                        Protocol.quantize(applied)
+                        controls = applied
+                    end
+                    recordState(live, controls, "match")
+                end
             end)
             if not ok then fail(err) end
         end
@@ -1394,40 +1508,128 @@ predictionHook = function(self, controls, ...)
     return originalPredictionStep(self, controls, ...)
 end
 
-worldHook = function(self, ...)
-    if active and os.clock() - lastMatchAt > 0.25 then
-        local ok, err = pcall(function()
-            if not Motion.atMenu() and self.car then
-                practiceSource = "training"
-                live = worldState(self)
-                if self.car.controls then learnWallDemo(live, self.car.controls) end
-                drive(live, self.car.controls)
-                if self.car.controls then recordState(live, self.car.controls, "training") end
-            else
-                practiceSource = nil
-                demoAttempt, demoPreviousJump, demoLastTick = nil, false, nil
-                if practice then practice = false refresh() end
-                live, dodge = nil, nil
-                resetNexto()
-            end
-        end)
-        if not ok then fail(err) end
-    end
-    return originalWorldStep(self, ...)
-end
-
 Prediction.step = predictionHook
-World.step = worldHook
 
 local drawings = {}
 local function drawing(kind, index)
     if not drawings[index] then drawings[index] = Drawing.new(kind) end
     return drawings[index]
 end
+local function createReplaySkipper()
+    local lastSeen = 0
+    local requested, virtualInput, unavailable = false, nil, false
+    local playerGui = player:WaitForChild("PlayerGui")
+
+    local function playing(now)
+        return lastMatchPhase == "play" and now - lastMatchAt < 0.35
+    end
+
+    local function visibleReplayPrompt(now)
+        local camera = workspace.CurrentCamera
+        local pending = playerGui:GetChildren()
+        local examined = 0
+        while #pending > 0 do
+            local item = table.remove(pending)
+            for _, child in ipairs(item:GetChildren()) do
+                table.insert(pending, child)
+            end
+            examined += 1
+            if examined % 96 == 0 then
+                task.wait()
+                if not active or not autoSkipGoalReplay or menuVisible or playing(os.clock()) then return end
+            end
+
+            local isButton = item:IsA("GuiButton")
+            local isText = item:IsA("TextLabel") or item:IsA("TextButton")
+            if not isButton and not isText then continue end
+            local name = item.Name:lower():gsub("[^%w]", "")
+            local text = isText and item.Text:lower():match("^%s*(.-)%s*$") or ""
+            local plainSkip = text == "skip"
+            local namedSkip = name == "skipreplay" or name == "replayskip"
+                or name == "skipgoalreplay" or name == "skipreplaybutton"
+            local directButton = isButton and item.Active and item.Interactable
+                and (namedSkip or text == "skip replay" or text == "skip goal replay" or text == "vote to skip replay")
+            if not plainSkip and not directButton then continue end
+            if item.AbsoluteSize.X <= 0 or item.AbsoluteSize.Y <= 0 then continue end
+
+            local replay = lastMatchPhase == "replay" or lastMatchPhase == "goalReplay"
+            local current = item
+            while current and current ~= playerGui do
+                if current:IsA("GuiObject") and not current.Visible
+                    or current:IsA("LayerCollector") and not current.Enabled then
+                    break
+                end
+                replay = replay or current.Name:lower():find("replay", 1, true)
+                current = current.Parent
+            end
+            if current ~= playerGui then continue end
+            if directButton and not plainSkip then return item, Enum.UserInputType.MouseButton1 end
+
+            -- The in-match Skip hint is below the boost gauge and can be a label.
+            local position = item.AbsolutePosition + item.AbsoluteSize / 2
+            local inMatchHud = camera and now - lastMatchAt < 15
+                and position.X > camera.ViewportSize.X * 0.65 and position.Y > camera.ViewportSize.Y * 0.65
+            if plainSkip and (replay or inMatchHud) then
+                return item, Enum.UserInputType.MouseButton2
+            end
+        end
+    end
+
+    return function()
+        if not active or not autoSkipGoalReplay or unavailable or menuVisible then return end
+        local now = os.clock()
+        if playing(now) or now - lastMatchAt >= 15 then
+            requested = false
+            return
+        end
+
+        local prompt, mouseButton = visibleReplayPrompt(now)
+        if not active or not autoSkipGoalReplay or playing(os.clock()) then return end
+        if not prompt then
+            if now - lastSeen >= 1 then requested = false end
+            return
+        end
+        lastSeen = now
+        if requested or menuVisible or input:GetFocusedTextBox()
+            or input:IsMouseButtonPressed(mouseButton)
+            or game:GetService("GuiService").MenuIsOpen then return end
+
+        if not virtualInput then
+            local ok, result = pcall(function() return input:CreateVirtualInput() end)
+            if not ok or not result then
+                unavailable = true
+                settingsStatus.Text = "Auto-skip replay: virtual input unavailable"
+                return
+            end
+            virtualInput = result
+        end
+
+        local position = prompt.AbsolutePosition + prompt.AbsoluteSize / 2
+        if mouseButton == Enum.UserInputType.MouseButton1 then
+            local front = playerGui:GetGuiObjectsAtPosition(position.X, position.Y)[1]
+            if not front or (front ~= prompt and not front:IsDescendantOf(prompt)) then return end
+        end
+        local ok = pcall(function()
+            virtualInput:SendMouseButton(position, mouseButton, true, 0)
+            virtualInput:SendMouseButton(position, mouseButton, false, 0)
+        end)
+        requested = true
+        if not ok then settingsStatus.Text = "Auto-skip replay: could not send the skip input" end
+    end
+end
+local skipReplay = createReplaySkipper()
+
+task.spawn(function()
+    while active do
+        task.wait(0.25)
+        skipReplay()
+    end
+end)
+
 local visualConnection = runService.RenderStepped:Connect(function()
     budget = 0
     for _, item in pairs(drawings) do item.Visible = false end
-    if not live or not workspace.CurrentCamera or not Drawing then return end
+    if not live or os.clock() - lastMatchAt > 0.25 or not workspace.CurrentCamera or not Drawing then return end
     local ok, err = pcall(function()
         local camera = workspace.CurrentCamera
         local function screen(pos)
@@ -1474,17 +1676,104 @@ local visualConnection = runService.RenderStepped:Connect(function()
     end
 end)
 
-local menuVisible = false
 local savedMouseBehavior, savedMouseIcon
 local cursorStep = "TurboBotsCursor"
-local modal = Instance.new("TextButton")
-modal.Name = "CursorUnlock"
-modal.Size = UDim2.fromOffset(1, 1)
-modal.BackgroundTransparency = 1
-modal.TextTransparency = 1
-modal.Modal = true
-modal.Visible = false
-modal.Parent = gui
+local resizeInput, resizeStart, resizeSize
+local sliderInput, setActiveSlider
+local guiService = game:GetService("GuiService")
+local function viewportSize()
+    local camera = workspace.CurrentCamera
+    local viewport = camera and camera.ViewportSize or Vector2.new(760, 650)
+    local topLeft, bottomRight = guiService:GetGuiInset()
+    return Vector2.new(math.max(1, viewport.X - topLeft.X - bottomRight.X),
+        math.max(1, viewport.Y - topLeft.Y - bottomRight.Y))
+end
+local function constrainPanel(width, height)
+    local viewport = viewportSize()
+    local x = panel.Position.X.Scale * viewport.X + panel.Position.X.Offset
+    local y = panel.Position.Y.Scale * viewport.Y + panel.Position.Y.Offset
+    width = math.clamp(width, math.min(380, viewport.X), viewport.X)
+    height = math.clamp(height, math.min(280, viewport.Y), viewport.Y)
+    x = math.clamp(x, 0, math.max(0, viewport.X - width))
+    y = math.clamp(y, 0, math.max(0, viewport.Y - height))
+    if panel.Size ~= UDim2.fromOffset(width, height) then panel.Size = UDim2.fromOffset(width, height) end
+    if panel.Position ~= UDim2.fromOffset(x, y) then panel.Position = UDim2.fromOffset(x, y) end
+end
+local initialViewport = viewportSize()
+constrainPanel(math.min(760, initialViewport.X * 0.9), math.min(650, initialViewport.Y * 0.8))
+local function setManualDelay(x)
+    local slider = ui.manualDelay
+    if slider.AbsoluteSize.X <= 0 then return end
+    manualDelay = math.floor(math.clamp((x - slider.AbsolutePosition.X) / slider.AbsoluteSize.X, 0, 1) * 50 + 0.5) / 10
+    slider.Text = ("Resume delay: %.1f s  [click / drag]"):format(manualDelay)
+    ui.manualFill.Size = UDim2.new(manualDelay / 5, 0, 0, 4)
+end
+local function setSteeringSmoothing(x)
+    local slider = ui.steeringSmoothing
+    if slider.AbsoluteSize.X <= 0 then return end
+    local fraction = math.clamp((x - slider.AbsolutePosition.X) / slider.AbsoluteSize.X, 0, 1)
+    local steps = tuningSpec.steeringSeconds.max * 100
+    tuning.steeringSeconds = math.floor(fraction * steps + 0.5) / 100
+    updateSteeringSlider()
+end
+ui.manualButton.MouseButton1Click:Connect(function()
+    manualOverride = not manualOverride
+    manualUntil = nil
+    refresh()
+end)
+local function connectSlider(slider, setValue)
+    slider.InputBegan:Connect(function(event)
+        if sliderInput or resizeInput then return end
+        if event.UserInputType == Enum.UserInputType.MouseButton1 or event.UserInputType == Enum.UserInputType.Touch then
+            sliderInput, setActiveSlider = event, setValue
+            panel.Draggable = false
+            setValue(event.Position.X)
+        end
+    end)
+end
+connectSlider(ui.manualDelay, setManualDelay)
+connectSlider(ui.steeringSmoothing, setSteeringSmoothing)
+ui.grip.InputBegan:Connect(function(event)
+    if not menuVisible or resizeInput or sliderInput then return end
+    if event.UserInputType == Enum.UserInputType.MouseButton1 or event.UserInputType == Enum.UserInputType.Touch then
+        resizeInput, resizeStart, resizeSize = event, event.Position, panel.AbsoluteSize
+        panel.Draggable = false
+    end
+end)
+local resizeChanged = input.InputChanged:Connect(function(event)
+    if sliderInput and (event == sliderInput or sliderInput.UserInputType == Enum.UserInputType.MouseButton1
+        and event.UserInputType == Enum.UserInputType.MouseMovement) then setActiveSlider(event.Position.X) end
+    if not resizeInput then return end
+    if event == resizeInput or (resizeInput.UserInputType == Enum.UserInputType.MouseButton1
+        and event.UserInputType == Enum.UserInputType.MouseMovement) then
+        local delta = event.Position - resizeStart
+        constrainPanel(resizeSize.X + delta.X, resizeSize.Y + delta.Y)
+    end
+end)
+local resizeEnded = input.InputEnded:Connect(function(event)
+    if event == sliderInput then
+        sliderInput, setActiveSlider = nil, nil
+        panel.Draggable = true
+        saveSettings()
+    end
+    if event == resizeInput then resizeInput = nil panel.Draggable = true end
+end)
+local function cancelCapture(message)
+    if capturingKey then
+        capturingKey = nil
+        ui.shortcutStatus.Text = message or "Shortcut change cancelled."
+    end
+end
+ui.onPageChanged = function() cancelCapture() end
+profileName.Focused:Connect(function() cancelCapture() end)
+ui.botKeyButton.MouseButton1Click:Connect(function()
+    capturingKey = "bot"
+    ui.shortcutStatus.Text = "Press a key for the bot toggle, or Escape to cancel."
+end)
+ui.menuKeyButton.MouseButton1Click:Connect(function()
+    capturingKey = "menu"
+    ui.shortcutStatus.Text = "Press a key for the menu toggle, or Escape to cancel."
+end)
 if type(hookmetamethod) == "function" and type(checkcaller) == "function" then
     local oldNewIndex
     local ok, err = pcall(function()
@@ -1511,16 +1800,27 @@ local function setMenuVisible(visible)
         runService:BindToRenderStep(cursorStep, Enum.RenderPriority.Last.Value, function()
             input.MouseBehavior = Enum.MouseBehavior.Default
             input.MouseIconEnabled = true
+            local size = panel.AbsoluteSize
+            constrainPanel(size.X, size.Y)
         end)
     else
+        cancelCapture()
+        resizeInput = nil
+        if sliderInput then sliderInput, setActiveSlider = nil, nil saveSettings() end
+        panel.Draggable = true
         runService:UnbindFromRenderStep(cursorStep)
         input.MouseBehavior = savedMouseBehavior
         input.MouseIconEnabled = savedMouseIcon
     end
 end
 
+ui.hide.Activated:Connect(function()
+    setMenuVisible(false)
+end)
+
 local function toggleBot()
     missingBot = nil
+    manualUntil = nil
     resetNexto()
     enabled = not enabled
     if enabled and (bots[selected] == nextoBot or bots[selected] == sketchBot) then
@@ -1533,11 +1833,27 @@ local function toggleBot()
     refresh()
 end
 
-local keyConnection = input.InputBegan:Connect(function(key)
+local keyConnection = input.InputBegan:Connect(function(key, processed)
     if input:GetFocusedTextBox() then return end
-    if key.KeyCode == Enum.KeyCode.LeftAlt then
+    if capturingKey then
+        if key.UserInputType ~= Enum.UserInputType.Keyboard then return end
+        local name = key.KeyCode.Name
+        if name == "Escape" then cancelCapture() return end
+        if not validShortcut(name) then ui.shortcutStatus.Text = "Unsupported key (F6 is reserved). Try again or press Escape." return end
+        if name == (capturingKey == "bot" and menuKey or botKey) then
+            ui.shortcutStatus.Text = "That key is already assigned. Try another or press Escape."
+            return
+        end
+        if capturingKey == "bot" then botKey = name else menuKey = name end
+        capturingKey = nil
+        ui.shortcutStatus.Text = "Shortcut updated."
+        refresh()
+        return
+    end
+    if processed then return end
+    if key.KeyCode == Enum.KeyCode[menuKey] then
         setMenuVisible(not menuVisible)
-    elseif key.KeyCode == Enum.KeyCode.RightAlt then
+    elseif key.KeyCode == Enum.KeyCode[botKey] then
         toggleBot()
     elseif key.KeyCode == Enum.KeyCode.F6 and recording then
         local now = os.clock()
@@ -1561,7 +1877,8 @@ local function updateTeleportStatus()
     end
     local ok, source = pcall(readfile, "turbo-bots.lua")
     teleportStatus.Text = ok and type(source) == "string" and #source > 0
-        and "Teleport autoload: ready (local file)" or "Teleport autoload: put turbo-bots.lua in workspace"
+        and "Autoload file found. Next-lobby execution is unverified."
+        or "Teleport autoload: local script file unavailable"
 end
 local teleportConnection = player.OnTeleport:Connect(function(state)
     if state == Enum.TeleportState.Failed then queued = false updateTeleportStatus() return end
@@ -1585,7 +1902,7 @@ local teleportConnection = player.OnTeleport:Connect(function(state)
         "getgenv().TurboBotsAutoloadJob = game.JobId end)\n" ..
         "if not ok then warn('Turbo Bots autoload failed: ' .. tostring(err)) end"):format(game.GameId)
     local queuedOk, err = pcall(queue, loader)
-    if queuedOk then queued = true teleportStatus.Text = "Teleport autoload: queued"
+    if queuedOk then queued = true teleportStatus.Text = "Autoload requested. Waiting for the next lobby."
     else teleportStatus.Text = "Teleport queue failed: " .. tostring(err) end
 end)
 updateTeleportStatus()
@@ -1596,12 +1913,13 @@ local function unload()
     stopRecording()
     resetNexto()
     keyConnection:Disconnect()
+    resizeChanged:Disconnect()
+    resizeEnded:Disconnect()
     if teleportConnection then teleportConnection:Disconnect() end
     setMenuVisible(false)
     visualConnection:Disconnect()
     for _, item in pairs(drawings) do pcall(function() item:Remove() end) end
     if Prediction.step == predictionHook then Prediction.step = originalPredictionStep end
-    if World.step == worldHook then World.step = originalWorldStep end
     if env.TurboBotsUnload == unload then env.TurboBotsUnload = nil end
     if env.TurboBotsLive == liveTuning then env.TurboBotsLive = nil end
     gui:Destroy()
@@ -1639,12 +1957,7 @@ local function rebuildProfiles()
     table.sort(others)
     for _, name in ipairs(others) do table.insert(names, name) end
     for _, name in ipairs(names) do
-        local option = Instance.new("TextButton")
-        option.Size = UDim2.new(1, 0, 0, 30)
-        option.BackgroundColor3 = Color3.fromRGB(47, 57, 78)
-        option.TextColor3 = Color3.new(1, 1, 1)
-        option.Font, option.TextSize, option.Text = Enum.Font.Gotham, 14, name
-        option.Parent = profileOptions
+        local option = ui.createProfileOption(name)
         option.MouseButton1Click:Connect(function()
             profileSelection = name
             profileDropdown.Text = "Profile: " .. name .. " ▾"
@@ -1678,13 +1991,13 @@ profileSave.MouseButton1Click:Connect(function()
     settingsStatus.Text = "Profile saved: " .. name
 end)
 profileLoad.MouseButton1Click:Connect(function()
+    cancelCapture()
     local data = profiles[profileSelection]
     local fallback = profileSelection == "Default" or type(data) ~= "table" or data.version ~= 1
     if fallback then data = {version = 1} end
     local teleportPreference = teleportAutoload
     loadSettings(data)
     teleportAutoload = teleportPreference
-    practice = false
     resetNexto()
     if enabled and (bots[selected] == nextoBot or bots[selected] == sketchBot) then
         if nextoLoad == "failed" then nextoLoad = "idle" end
@@ -1693,6 +2006,10 @@ profileLoad.MouseButton1Click:Connect(function()
     status.Text = enabled and "Enabled" or "Disabled"
     refresh()
     settingsStatus.Text = fallback and "Profile: defaults loaded" or ("Profile loaded: " .. profileSelection)
+end)
+ui.replaySkipButton.Activated:Connect(function()
+    autoSkipGoalReplay = not autoSkipGoalReplay
+    refresh()
 end)
 teleportButton.MouseButton1Click:Connect(function()
     teleportAutoload = not teleportAutoload
@@ -1705,19 +2022,11 @@ experimentalButton.MouseButton1Click:Connect(function()
     teamAssist, passAssist, kickoffRoute = value, value, value
     challengeAssist, demolitionAssist, avoidanceAssist, fakeAssist = value, value, value, value
     applyLearning, sketchMechanics = value, value
-    if not value then
-        practice = false
-        demoAttempt, demoPreviousJump, demoLastTick = nil, false, nil
-    end
     resetNexto()
     refresh()
 end)
 sketchMechanicsButton.MouseButton1Click:Connect(function()
     sketchMechanics = not sketchMechanics
-    if not sketchMechanics then
-        practice = false
-        demoAttempt, demoPreviousJump, demoLastTick = nil, false, nil
-    end
     resetNexto()
     refresh()
 end)
@@ -1767,25 +2076,6 @@ end)
 fakeButton.MouseButton1Click:Connect(function()
     fakeAssist = not fakeAssist
     opponentPlay = nil
-    refresh()
-end)
-practiceButton.MouseButton1Click:Connect(function()
-    if not practice and not sketchMechanics then
-        status.Text = "Enable Sketch mechanics before practice"
-        return
-    end
-    if not practice and (practiceSource ~= "training" or os.clock() - lastMatchAt <= 0.25) then
-        status.Text = "Open local training before enabling practice"
-        return
-    end
-    practice = not practice
-    episode = nil
-    resetNexto()
-    refresh()
-end)
-mechanicButton.MouseButton1Click:Connect(function()
-    mechanic = mechanic % #mechanics + 1
-    resetNexto()
     refresh()
 end)
 applyButton.MouseButton1Click:Connect(function()
